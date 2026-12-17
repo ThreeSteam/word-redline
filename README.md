@@ -8,7 +8,7 @@
 
 | 平台 | 下载文件 | 运行要求 | 验证状态 |
 | --- | --- | --- | --- |
-| Windows | `Word-Redline-2.2-Windows-Portable.zip` | Windows 10/11 + Word 桌面版 | 已验证实际 Word 批量比对 |
+| Windows | [下载 2.3 绿色版](https://github.com/ThreeSteam/word-redline/releases/download/v2.3.0/Word-Redline-2.3-Windows-Portable.zip) | Windows 10/11 + Word 桌面版 | 已验证实际 Word 一对多比对 |
 | macOS | `Word-Redline-2.0-macOS-Universal.zip` | macOS 13+ + Word for Mac | 预览版；实际 Word 比对待实机验证 |
 
 绿色版无需安装本工具；完整解压后运行 EXE 或 App。Mac 包支持 Apple Silicon 和 Intel。**两版都不包含 Office，必须安装 Microsoft Word。**
@@ -18,7 +18,7 @@
 1. 左侧拖入一组旧版，右侧拖入一组新版。
 2. 检查配对预览，可手动选择对应旧版，不需要的行取消勾选。
 3. 点击 **开始比对**。仅拖入文件不会自动执行。
-4. 结果在每份新版目录，命名为 `新版文件名 - redline.docx`；重名自动编号。
+4. 结果默认保存在各新版目录，重名自动编号。Windows 2.3 支持一份旧版对应多份新版，有修订时生成 Redline，无差别时生成 TXT 记录。详见 [2.3 更新说明](docs/release-2.3.md)。
 
 配对根据投资协议 / 增资协议、股东协议、章程等关键词及文件名相似度生成建议，**不是正文语义识别**。候选不明确时需手动选择。输入支持 `.docx`、`.doc`、`.docm`，输出统一为 `.docx`。
 
@@ -59,7 +59,7 @@ Mac（需要 Xcode Command Line Tools）：
 bash macos/build.sh
 ```
 
-推送 `main` 运行双平台构建及配对测试；推送 `v*` 标签在构建通过后发布两个 ZIP。
+推送 `main` 运行双平台构建及配对测试。当前发布流程在推送 `v*` 标签且 Windows 构建通过后发布 Windows 绿色版。
 
 ## 数据处理与限制
 

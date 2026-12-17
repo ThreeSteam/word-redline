@@ -44,13 +44,13 @@ if ($JobFile) {
         if (!$wordExe -or !(Test-Path -LiteralPath $wordExe)) { throw '未找到 Microsoft Word 桌面版。请先安装并正常启动 Word。' }
         $wordProcess = Start-Process -FilePath $wordExe -ArgumentList '/x','/a','/w' -WindowStyle Hidden -PassThru
         @{ Id=$wordProcess.Id; Ticks=$wordProcess.StartTime.Ticks } | ConvertTo-Json | Set-Content -LiteralPath ($JobFile + '.owner') -Encoding UTF8
-        for ($attempt=0; $attempt -lt 80; $attempt++) {
+        for ($attempt=0; $attempt -lt 200; $attempt++) {
             if ($wordProcess.HasExited) { throw '独立 Word 实例提前退出。' }
             $handle = [WordNativeObject]::FindMainWindow($wordProcess.Id)
             if ($handle -ne [IntPtr]::Zero) {
                 try { $native = [WordNativeObject]::FromMainWindow($handle); if ($native) { $word = $native.Application; break } } catch {}
             }
-            Start-Sleep -Milliseconds 500
+            Start-Sleep -Milliseconds 200
         }
         if (!$word) { throw 'Word 启动超时，请重试。' }
         $word.Visible = $false
@@ -71,7 +71,7 @@ if ($JobFile) {
             SetPhase '保存无差别记录'
             $tempOutput = Join-Path $folder ('redline-tmp-' + [guid]::NewGuid().ToString('N') + '.txt')
             $record = @(
-                'Word Redline 2.2 比对记录'
+                'Word Redline 2.3 比对记录'
                 '比对结论：新旧文件无差别（Word 本次比较检测到 0 项修订）。'
                 ('比对完成时间：' + [DateTimeOffset]::Now.ToString('yyyy-MM-dd HH:mm:ss zzz'))
                 ('旧版文件名：' + [IO.Path]::GetFileName($job.Old))

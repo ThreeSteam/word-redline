@@ -37,13 +37,22 @@ public class Pair : Observable {
     public string Output {get;set;}
     bool selected=true; int oldIndex=-1; string status="待配对",detail="",state="pending";
     public Action<Pair> OnChoice;
+    public int Step {get;private set;}
+    public Visibility Running {get{return Step>0?Visibility.Visible:Visibility.Collapsed;}}
+    public Visibility Idle {get{return Step==0?Visibility.Visible:Visibility.Collapsed;}}
+    public void Advance(int step){
+        if(step<=Step)return;
+        Step=step;
+        status=step+" / 5   "+new[]{"","启动 Word","打开旧版","打开新版","比较文档","保存结果"}[step];
+        Changed("Step","Status","Running","Idle");
+    }
     public bool Selected {get{return selected;}set{selected=value;Changed("Selected");}}
     public int OldIndex {get{return oldIndex;}set{oldIndex=value;Changed("OldIndex");if(OnChoice!=null)OnChoice(this);}}
     public string Status {get{return status;}}
     public string Detail {get{return detail;}}
     public string BadgeBackground {get{return state=="success"?"#EAF6EF":state=="error"?"#FFF0EF":state=="pending"?"#FFF6E6":"#EEF3FB";}}
     public string BadgeForeground {get{return state=="success"?"#248452":state=="error"?"#CA534A":state=="pending"?"#A77828":"#53749D";}}
-    public void SetStatus(string label,string kind,string description=null) {status=label;state=kind;detail=description??label;Changed("Status","Detail","BadgeBackground","BadgeForeground","Output","OldPath");}
+    public void SetStatus(string label,string kind,string description=null) {Step=0;Changed("Step","Running","Idle");status=label;state=kind;detail=description??label;Changed("Status","Detail","BadgeBackground","BadgeForeground","Output","OldPath");}
 }
 public static class OutputOptions {
     public static string Validate(string name) {
@@ -74,7 +83,7 @@ public class RedlineModel : Observable {
     public bool CanOpen {get{return grid!=null && grid.SelectedItem is Pair && File.Exists(((Pair)grid.SelectedItem).Output);}}
     public Visibility BusyVisibility {get{return busy?Visibility.Visible:Visibility.Collapsed;}}
     public Visibility ProgressVisibility {get{return busy?Visibility.Visible:Visibility.Collapsed;}}
-    public double Progress {get{return total==0?0:100.0*finished/total;}}
+    public double Progress {get{return total==0?0:100.0*(finished+(busy&&active!=null?active.Step/6.0:0))/total;}}
     public string Message {get{return message;}set{message=value;Changed("Message");}}
     public string PairSummary {get{return summary;}}
     public bool UseSubfolder {get{return subfolder;}set{subfolder=value;Changed("UseSubfolder","CanNameFolder","SaveHint","SaveHintColor");}}
@@ -85,7 +94,7 @@ public class RedlineModel : Observable {
         if(error!=null)return error;
         return (subfolder?"结果位置：新版所在文件夹 / "+subfolderName+"。":"结果保存在各新版文件旁。")+"有修订生成 Redline；无差别生成 TXT 记录；重名自动编号。";
     }}
-    public RedlineModel() {OldFiles=new ObservableCollection<FileItem>();NewFiles=new ObservableCollection<FileItem>();OldChoices=new ObservableCollection<Choice>();Pairs=new ObservableCollection<Pair>();timer.Interval=TimeSpan.FromMilliseconds(400);timer.Tick+=(s,e)=>Poll();}
+    public RedlineModel() {OldFiles=new ObservableCollection<FileItem>();NewFiles=new ObservableCollection<FileItem>();OldChoices=new ObservableCollection<Choice>();Pairs=new ObservableCollection<Pair>();timer.Interval=TimeSpan.FromMilliseconds(180);timer.Tick+=(s,e)=>Poll();}
     T Find<T>(string name) where T:FrameworkElement {return (T)Window.FindName(name);}
     public void Wire(Window window) {
         Window=window;Window.DataContext=this;grid=Find<DataGrid>("PairsGrid");oldList=Find<ListBox>("OldList");newList=Find<ListBox>("NewList");
@@ -104,7 +113,7 @@ public class RedlineModel : Observable {
         Find<Button>("Clear").Click+=(s,e)=>{OldFiles.Clear();NewFiles.Clear();Refresh();};
         Find<Button>("OpenOutput").Click+=(s,e)=>OpenOutput();grid.SelectionChanged+=(s,e)=>Changed("CanOpen");
         grid.MouseDoubleClick+=(s,e)=>{if(CanOpen)OpenOutput();};
-        Window.Closing+=(s,e)=>{if(busy)Cancel();};
+        Window.Closing+=(s,e)=>{if(busy&&worker!=null)Cancel();};
         using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("logo.png")) {
             var logo=new BitmapImage();logo.BeginInit();logo.CacheOption=BitmapCacheOption.OnLoad;logo.StreamSource=stream;logo.EndInit();logo.Freeze();Find<Image>("BrandIcon").Source=logo;
         }
@@ -118,7 +127,7 @@ public class RedlineModel : Observable {
             if(!File.Exists(path)||!new[]{".docx",".doc",".docm"}.Contains(Path.GetExtension(path).ToLowerInvariant())||Path.GetFileName(path).StartsWith("~$")){ignored++;continue;}
             string full=Path.GetFullPath(path);if(!files.Any(f=>string.Equals(f.FullPath,full,StringComparison.OrdinalIgnoreCase)))files.Add(new FileItem {FullPath=full});
         }
-        Refresh();if(ignored>0)Message+=" 已忽略 "+ignored+" 个不支持的文件。";
+        Refresh();if(ignored>0)Alert("部分文件无法添加","已跳过 "+ignored+" 个文件，请检查文件是否存在，并选择 DOC、DOCX 或 DOCM 文档。");
     }
     void Refresh() {
         Pairs.Clear();OldChoices.Clear();OldChoices.Add(new Choice {Index=-1,Label="请选择对应旧版"});
@@ -127,32 +136,52 @@ public class RedlineModel : Observable {
         for(int i=0;i<NewFiles.Count;i++) {
             var p=new Pair {NewPath=NewFiles[i].FullPath,OldIndex=matches[i],OldPath=matches[i]<0?null:OldFiles[matches[i]].FullPath};
             p.SetStatus(matches[i]<0?"待手动配对":"已建议配对",matches[i]<0?"pending":"ready");
-            p.OnChoice=row=>{row.OldPath=row.OldIndex<0?null:OldFiles[row.OldIndex].FullPath;row.SetStatus(row.OldIndex<0?"待手动配对":"已调整配对",row.OldIndex<0?"pending":"ready");UpdateSummary();};Pairs.Add(p);
+            p.OnChoice=row=>{row.Output=null;Changed("CanOpen");row.OldPath=row.OldIndex<0?null:OldFiles[row.OldIndex].FullPath;row.SetStatus(row.OldIndex<0?"待手动配对":"已调整配对",row.OldIndex<0?"pending":"ready");UpdateSummary();};Pairs.Add(p);
         }
         UpdateSummary();Message="确认新旧对应关系后，点击开始比对。";Changed("CanOpen");
     }
     void UpdateSummary(){summary=Pairs.Count==0?"支持多文件批量配对":Pairs.Count+" 组文档  ·  "+Pairs.Count(p=>p.OldIndex>=0)+" 组已配对";Changed("PairSummary");}
     void SetBusy(bool value){busy=value;Changed("CanEdit","CanNameFolder","BusyVisibility","ProgressVisibility","Progress");}
+    readonly List<string> errors=new List<string>();
+    void Alert(string title,string text){
+        var dialog=new Window {Owner=Window,WindowStartupLocation=WindowStartupLocation.CenterOwner,
+            Title=title,Width=450,SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.NoResize,
+            ShowInTaskbar=false,Background=Brushes.White,FontFamily=Window.FontFamily};
+        var panel=new StackPanel {Margin=new Thickness(24)};
+        panel.Children.Add(new TextBlock {Text=title,FontSize=19,FontWeight=FontWeights.SemiBold,Foreground=Brushes.Firebrick});
+        panel.Children.Add(new ScrollViewer {MaxHeight=220,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
+            Content=new TextBlock {Text=text,TextWrapping=TextWrapping.Wrap,FontSize=14,Margin=new Thickness(0,14,0,20)}});
+        var ok=new Button {Content="知道了",IsDefault=true,IsCancel=true,Width=98,HorizontalAlignment=HorizontalAlignment.Right,Style=(Style)Window.FindResource("Primary")};
+        ok.Click+=(s,e)=>dialog.Close();
+        panel.Children.Add(ok);dialog.Content=panel;dialog.ShowDialog();
+    }
+    bool Block(string reason){
+        Message=reason;
+        if(testDirectory==null)Alert("无法开始比对",reason);
+        return false;
+    }
     public bool Begin() {
         if(busy)return false;grid.CommitEdit(DataGridEditingUnit.Cell,true);grid.CommitEdit(DataGridEditingUnit.Row,true);
-        if(UseSubfolder){string error=OutputOptions.Validate(SubfolderName);if(error!=null){Message=error;return false;}}
-        var selected=Pairs.Where(p=>p.Selected).ToArray();if(selected.Length==0){Message="请添加文档，并至少选择一组进行比对。";return false;}
-        var used=new HashSet<int>();foreach(var p in selected) {
-            if(p.OldIndex<0||p.OldIndex>=OldFiles.Count){Message="还有文档未配对，请选择旧版，或取消勾选该行。";return false;}
-            if(!used.Add(p.OldIndex)){Message="一份旧版只能对应一份新版，请调整重复配对。";return false;}
-            if(string.Equals(OldFiles[p.OldIndex].FullPath,p.NewPath,StringComparison.OrdinalIgnoreCase)){Message="新旧版不能是同一个文件。";return false;}
-            if(!File.Exists(OldFiles[p.OldIndex].FullPath)||!File.Exists(p.NewPath)){Message="文件已被移动或删除，请重新添加。";return false;}
+        if(UseSubfolder){string error=OutputOptions.Validate(SubfolderName);if(error!=null){return Block(error);}}
+        var selected=Pairs.Where(p=>p.Selected).ToArray();if(selected.Length==0){return Block("请添加文档，并至少选择一组进行比对。");}
+        foreach(var p in selected) {
+            if(p.OldIndex<0||p.OldIndex>=OldFiles.Count){return Block(p.NewName+" 尚未配对，请选择旧版，或取消勾选该行。");}
+
+            if(string.Equals(OldFiles[p.OldIndex].FullPath,p.NewPath,StringComparison.OrdinalIgnoreCase)){return Block("新旧版不能是同一个文件。");}
+            if(!File.Exists(OldFiles[p.OldIndex].FullPath)||!File.Exists(p.NewPath)){return Block(p.NewName+" 对应的文件已移动或删除，请重新添加。");}
         }
+        try{Directory.CreateDirectory(session);}catch(Exception ex){return Block(ex.Message);}
         batchSubfolder=UseSubfolder;batchFolder=SubfolderName;total=selected.Length;finished=failed=unchanged=0;queue.Clear();
         foreach(var p in selected){p.Output=null;p.SetStatus("等待比对","ready");queue.Enqueue(p);}
-        Directory.CreateDirectory(session);SetBusy(true);Next();if(busy)timer.Start();return true;
+        errors.Clear();
+        SetBusy(true);Changed("CanOpen");Next();if(busy)timer.Start();return true;
     }
     void Next(){
         if(queue.Count==0){Finish();return;}active=queue.Dequeue();job=Path.Combine(session,Guid.NewGuid().ToString("N")+".json");
         try{
             File.WriteAllText(job,json.Serialize(new {Old=OldFiles[active.OldIndex].FullPath,New=active.NewPath,UseSubfolder=batchSubfolder,SubfolderName=batchFolder}),new UTF8Encoding(true));
             var info=new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),@"WindowsPowerShell\v1.0\powershell.exe"),"-NoProfile -STA -ExecutionPolicy Bypass -File \""+Path.Combine(folder,"CompareWorker.ps1")+"\" -JobFile \""+job+"\"");
-            info.UseShellExecute=false;info.CreateNoWindow=true;info.WorkingDirectory=folder;worker=Process.Start(info);started=DateTime.Now;active.SetStatus("启动 Word","ready");
+            info.UseShellExecute=false;info.CreateNoWindow=true;info.WorkingDirectory=folder;worker=Process.Start(info);started=DateTime.Now;active.Advance(1);grid.ScrollIntoView(active);Message="正在比对 "+(finished+1)+" / "+total+"  ·  "+active.NewName;Changed("Progress");
         }catch(Exception ex){Complete("启动失败："+ex.Message,null);}
     }
     Dictionary<string,object> Read(string file){return json.Deserialize<Dictionary<string,object>>(File.ReadAllText(file,Encoding.UTF8));}
@@ -162,14 +191,16 @@ public class RedlineModel : Observable {
             if(!worker.HasExited){
                 string phase="启动比对进程";DateTime at=started;
                 try{var p=Read(job+".phase");phase=(string)p["Phase"];at=DateTime.Parse((string)p["At"]);}catch{}
-                active.SetStatus(phase,"ready");Message="正在比对 "+(finished+1)+" / "+total+"  ·  "+active.NewName+"  ·  "+(int)(DateTime.Now-started).TotalSeconds+" 秒";
+                active.Advance(phase=="打开旧版文档"?2:phase=="打开新版文档"?3:phase=="比较文档"?4:phase.StartsWith("保存")||phase=="关闭比对实例"?5:1);
+                Changed("Progress");
+                Message="正在比对 "+(finished+1)+" / "+total+"  ·  "+active.NewName+"  ·  "+(int)(DateTime.Now-started).TotalSeconds+" 秒";
                 if((DateTime.Now-at).TotalSeconds>(phase=="比较文档"?600:90)){StopOwned();Complete("超时："+phase,null);}return;
             }
             var r=Read(job+".result");Complete(Convert.ToBoolean(r["Success"])?null:Convert.ToString(r["Error"]),r.ContainsKey("Output")?Convert.ToString(r["Output"]):null,r.ContainsKey("NoDifference")&&Convert.ToBoolean(r["NoDifference"]));
         }catch(Exception ex){StopOwned();Complete(ex.Message,null);}
     }
     void Complete(string error,string output,bool noDifference=false){
-        if(worker!=null){worker.Dispose();worker=null;}active.Output=output;active.SetStatus(error==null?(noDifference?"无差别":"存在修订"):"比对失败",error==null?"success":"error",error??output);if(error!=null)failed++;else if(noDifference)unchanged++;finished++;Changed("CanOpen","Progress");Next();
+        if(worker!=null){worker.Dispose();worker=null;}active.Output=output;active.SetStatus(error==null?(noDifference?"无差别":"存在修订"):"比对失败",error==null?"success":"error",error??output);if(error!=null){failed++;errors.Add(active.NewName+" — "+error);}else if(noDifference)unchanged++;finished++;Changed("CanOpen","Progress");Next();
     }
     void StopOwned(){
         if(worker!=null&&!worker.HasExited){worker.Kill();worker.WaitForExit(2000);}
@@ -177,16 +208,17 @@ public class RedlineModel : Observable {
     }
     void Cancel(){timer.Stop();StopOwned();if(worker!=null){worker.Dispose();worker=null;}if(active!=null)active.SetStatus("已停止","pending");foreach(var p in queue)p.SetStatus("未执行","pending");queue.Clear();SetBusy(false);Message="已停止。已生成的结果仍保留在输出文件夹。";}
     void Finish(){
-        timer.Stop();SetBusy(false);Message="已完成："+(finished-failed-unchanged)+" 组存在修订，"+unchanged+" 组无差别"+(failed>0?"，"+failed+" 组失败（悬停状态查看原因）":"")+"。结果已保存"+(batchSubfolder?"到各新版目录下的「"+batchFolder+"」。":"在各新版文件旁。");
+        timer.Stop();SetBusy(false);Message="已完成："+(finished-failed-unchanged)+" 组存在修订，"+unchanged+" 组无差别"+(failed>0?"，"+failed+" 组失败（悬停状态查看原因）":"")+(failed==finished?"。":"。结果已保存"+(batchSubfolder?"到各新版目录下的「"+batchFolder+"」。":"在各新版文件旁。"));
         var first=Pairs.FirstOrDefault(p=>p.Selected&&File.Exists(p.Output));if(first!=null)grid.SelectedItem=first;Changed("CanOpen");
         if(testDirectory!=null){File.WriteAllText(Path.Combine(testDirectory,"batch-result.json"),json.Serialize(new {Total=total,Failed=failed,Unchanged=unchanged,Message=Message,Statuses=Pairs.Select(p=>p.Status).ToArray(),Outputs=Pairs.Select(p=>p.Output).ToArray()}));Program.ExitCode=failed==0?0:1;Window.Close();}
         else if(total==1&&unchanged==1)MessageBox.Show(Window,"新旧文件无差别，已生成比对记录。\n\n"+active.Output,"比对完成",MessageBoxButton.OK,MessageBoxImage.Information);
-        else if(total>1)MessageBox.Show(Window,Message,"批量比对完成",MessageBoxButton.OK,failed>0?MessageBoxImage.Warning:MessageBoxImage.Information);
+        else if(failed>0)Alert("比对失败",Message+"\n\n"+string.Join("\n",errors.Take(5))+(failed>5?"\n其余错误请查看各行状态。":""));
+        else if(total>1)MessageBox.Show(Window,Message,"批量比对完成",MessageBoxButton.OK,MessageBoxImage.Information);
     }
-    void OpenOutput(){var p=grid.SelectedItem as Pair;if(p==null||!File.Exists(p.Output))return;try{Process.Start(new ProcessStartInfo(p.Output){UseShellExecute=true});}catch(Exception ex){Message=ex.Message;}}
+    void OpenOutput(){var p=grid.SelectedItem as Pair;if(p==null||!File.Exists(p.Output))return;try{Process.Start(new ProcessStartInfo(p.Output){UseShellExecute=true});}catch(Exception ex){Alert("无法打开结果",ex.Message);}}
     public void Demo(){
         OldFiles.Add(new FileItem {FullPath=@"C:\项目资料\A轮\投资协议_定稿.docx"});OldFiles.Add(new FileItem {FullPath=@"C:\项目资料\A轮\股东协议_定稿.docx"});OldFiles.Add(new FileItem {FullPath=@"C:\项目资料\A轮\公司章程.docx"});
-        NewFiles.Add(new FileItem {FullPath=@"C:\项目资料\B轮\投资协议_0920.docx"});NewFiles.Add(new FileItem {FullPath=@"C:\项目资料\B轮\股东协议_修订版.docx"});NewFiles.Add(new FileItem {FullPath=@"C:\项目资料\B轮\公司章程_新版.docx"});Refresh();UseSubfolder=true;
+        NewFiles.Add(new FileItem {FullPath=@"C:\项目资料\B轮\投资协议_0920.docx"});NewFiles.Add(new FileItem {FullPath=@"C:\项目资料\B轮\股东协议_修订版.docx"});NewFiles.Add(new FileItem {FullPath=@"C:\项目资料\B轮\公司章程_新版.docx"});Refresh();UseSubfolder=true;Pairs[0].SetStatus("存在修订","success");Pairs[1].Advance(4);total=3;finished=1;active=Pairs[1];SetBusy(true);Message="正在比对 2 / 3  ·  "+active.NewName;Pairs[2].SetStatus("等待比对","pending");
     }
     public void BatchTest(string directory,string mode){
         testDirectory=directory;
@@ -224,6 +256,8 @@ public static class Program {
     static void Screenshot(Window window,string file){window.UpdateLayout();var content=(FrameworkElement)window.Content;var bmp=new RenderTargetBitmap((int)content.ActualWidth,(int)content.ActualHeight,96,96,PixelFormats.Pbgra32);var visual=new DrawingVisual();using(var dc=visual.RenderOpen()){dc.DrawRectangle(window.Background,null,new Rect(0,0,content.ActualWidth,content.ActualHeight));dc.DrawRectangle(new VisualBrush(content),null,new Rect(0,0,content.ActualWidth,content.ActualHeight));}bmp.Render(visual);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bmp));using(var stream=File.Create(file))encoder.Save(stream);}
     static void Assert(bool ok,string why){if(!ok)throw new Exception(why);}
     static void SelfTest(){
+        Assert(MatchFiles.Suggest(new[]{"股份转让协议.docx"},new[]{"甲.docx","乙.docx","股份转让协议.docx"}).SequenceEqual(new[]{0,0,-1}),"one to many");
+        Assert(MatchFiles.Suggest(new[]{"股份转让协议.docx","章程.docx"},new[]{"股份转让协议甲.docx","股份转让协议乙.docx","新版章程.docx"}).SequenceEqual(new[]{0,0,1}),"reuse with multiple originals");
         Assert(MatchFiles.Suggest(new[]{"甲投资协议.docx","甲股东协议.docx","甲章程.docx"},new[]{"乙章程新版.docx","乙增资协议.docx","乙股东协议.docx"}).SequenceEqual(new[]{2,0,1}),"keyword pairing");
         Assert(MatchFiles.Suggest(new[]{"甲投资协议.docx","乙投资协议.docx"},new[]{"丙投资协议.docx"})[0]<0,"ambiguous pairing");
         Assert(MatchFiles.Suggest(new[]{"same.docx"},new[]{"same.docx"})[0]<0,"identical file");

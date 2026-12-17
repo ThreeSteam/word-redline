@@ -36,13 +36,20 @@ static class MatchFiles
     }
     public static int[] Suggest(IList<string> old,IList<string> newer) {
         var answer=Enumerable.Repeat(-1,newer.Count).ToArray();
-        if(old.Count==1 && newer.Count==1 && !string.Equals(old[0],newer[0],StringComparison.OrdinalIgnoreCase)) { answer[0]=0;return answer; }
+        if(old.Count==1) return newer.Select(path=>string.Equals(path,old[0],StringComparison.OrdinalIgnoreCase)?-1:0).ToArray();
         for(int n=0;n<newer.Count;n++) {
-            var rank=Enumerable.Range(0,old.Count).Select(o=>new { Id=o,Value=Score(old[o],newer[n]) }).OrderByDescending(v=>v.Value).ToArray();
-            if(rank.Length==0 || rank[0].Value<.58 || (rank.Length>1 && rank[0].Value-rank[1].Value<.10)) continue;
-            int best=rank[0].Id;
-            var reverse=Enumerable.Range(0,newer.Count).Select(j=>new {Id=j,Value=Score(old[best],newer[j])}).OrderByDescending(v=>v.Value).ToArray();
-            if(reverse[0].Id==n && (reverse.Length==1 || reverse[0].Value-reverse[1].Value>=.10)) answer[n]=best;
+            double best=-1,second=-1;
+            int index=-1;
+            for(int o=0;o<old.Count;o++){
+                double score=Score(old[o],newer[n]);
+                if(score>best){second=best;best=score;index=o;}
+                else if(score>second)second=score;
+            }
+            if(best>=.58 && best-second>=.10)answer[n]=index;
+
+
+
+
         }
         return answer;
     }
