@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 enum WordWorker {
     struct Failure: LocalizedError {
@@ -6,16 +7,33 @@ enum WordWorker {
         let stopBatch: Bool
         var errorDescription: String? { message }
     }
-    static func run(old: URL, new: URL, script: URL) throws -> URL {
+    static func valid(_ name: String) -> Bool {
+        !name.isEmpty && name != "." && name != ".." && name.utf8.count <= 255 &&
+        name == name.trimmingCharacters(in: .whitespacesAndNewlines) &&
+        name.rangeOfCharacter(from: CharacterSet(charactersIn: "/:").union(.controlCharacters)) == nil
+    }
+    static func hash(_ file: URL) throws -> String {
+        SHA256.hash(data: try Data(contentsOf: file, options: .mappedIfSafe)).map { String(format:"%02x",$0) }.joined()
+    }
+    static func run(old: URL, new: URL, script: URL, folder: String?, progress: (Int)->Void) throws -> URL {
         let fm = FileManager.default
+        var directory = new.deletingLastPathComponent()
+        if let folder {
+            guard valid(folder) else { throw Failure(message:"子文件夹名称无效",stopBatch:false) }
+            directory.appendPathComponent(folder,isDirectory:true)
+            try fm.createDirectory(at:directory,withIntermediateDirectories:true)
+        }
         let workspace = fm.temporaryDirectory.appendingPathComponent("WordRedline-" + UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: workspace, withIntermediateDirectories: true)
         // Only disposable copies are opened in the user's existing Word session.
         let oldCopy = workspace.appendingPathComponent("Original." + old.pathExtension)
         let newCopy = workspace.appendingPathComponent("Revised." + new.pathExtension)
         let generated = workspace.appendingPathComponent("Comparison.docx")
+        progress(2)
         try fm.copyItem(at: old, to: oldCopy)
+        progress(3)
         try fm.copyItem(at: new, to: newCopy)
+        progress(4)
         let process = Process(), output = Pipe(), errors = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         process.arguments = [script.path, oldCopy.path, newCopy.path, generated.path]
@@ -32,11 +50,35 @@ enum WordWorker {
             throw Failure(message: "Word 响应超时，已停止后续任务。请检查 Word 中的授权或提示窗口；临时副本保留在 \(workspace.path)。", stopBatch: true)
         }
         let detail = String(data: errors.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        _ = output.fileHandleForReading.readDataToEndOfFile()
-        guard process.terminationStatus == 0 && fm.fileExists(atPath: generated.path) else {
+        let response = String(decoding:output.fileHandleForReading.readDataToEndOfFile(),as:UTF8.self)
+        guard process.terminationStatus == 0, let count = Int(response.trimmingCharacters(in:.whitespacesAndNewlines)), count >= 0,
+              count == 0 || fm.fileExists(atPath:generated.path) else {
             throw Failure(message: "Word 比对失败：\(detail.trimmingCharacters(in: .whitespacesAndNewlines))。临时副本：\(workspace.path)", stopBatch: true)
         }
-        // Validate the saved file is an Open XML document rather than a renamed .doc.
+        progress(5)
+        var artifact = generated
+        if count == 0 {
+            artifact = workspace.appendingPathComponent("Record.txt")
+            let record = """
+            Word Redline 2.3 · macOS
+            新旧文件无差别。Word 本次比较返回 0 项修订，不代表两个文件的二进制内容完全一致。
+            完成时间 \(ISO8601DateFormatter().string(from:Date()))
+            旧版 \(old.lastPathComponent)
+            \(old.path)
+            SHA-256 \(try hash(oldCopy))
+            新版 \(new.lastPathComponent)
+            \(new.path)
+            SHA-256 \(try hash(newCopy))
+            """
+            try record.write(to:artifact,atomically:true,encoding:.utf8)
+        } else {
+            try validate(generated, workspace:workspace)
+        }
+        let saved = try publish(artifact, in:directory, new:new)
+        try? fm.removeItem(at:workspace)
+        return saved
+    }
+    static func validate(_ generated:URL, workspace:URL) throws {
         let check = Process(), listing = Pipe()
         check.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
         check.arguments = ["-Z1", generated.path]
@@ -48,14 +90,17 @@ enum WordWorker {
         guard check.terminationStatus == 0 && entries.components(separatedBy: .newlines).contains("word/document.xml") else {
             throw Failure(message: "Word 未保存为有效的 DOCX。结果暂存在 \(workspace.path)，未写入新版目录。", stopBatch: true)
         }
-        let directory = new.deletingLastPathComponent(), stem = new.deletingPathExtension().lastPathComponent
+    }
+    static func publish(_ generated:URL, in directory:URL, new:URL) throws -> URL {
+        let fm = FileManager.default
+        let stem = new.deletingPathExtension().lastPathComponent
+        let label = generated.pathExtension == "txt" ? "无差别" : "redline"
         for index in 1...10000 {
-            let suffix = index == 1 ? " - redline" : " - redline (\(index))"
-            let destination = directory.appendingPathComponent(stem + suffix + ".docx")
+            let suffix = index == 1 ? "" : " (\(index))"
+            let destination = directory.appendingPathComponent(stem + " - " + label + suffix + "." + generated.pathExtension)
             do {
                 // copyItem fails if a destination already exists, including concurrent writes.
                 try fm.copyItem(at: generated, to: destination)
-                try? fm.removeItem(at: workspace)
                 return destination
             } catch let error as NSError {
                 if error.domain == NSCocoaErrorDomain && error.code == NSFileWriteFileExistsError { continue }

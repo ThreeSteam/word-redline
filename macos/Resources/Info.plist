@@ -6,8 +6,9 @@
 <key>CFBundleIdentifier</key><string>com.threesteam.word-redline</string>
 <key>CFBundleExecutable</key><string>WordRedline</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>2.0.0</string>
-<key>CFBundleVersion</key><string>200</string>
+<key>CFBundleShortVersionString</key><string>2.3.0</string>
+<key>CFBundleVersion</key><string>230</string>
+<key>CFBundleIconFile</key><string>Redline.icns</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSAppleEventsUsageDescription</key><string>Word Redline 需要控制 Microsoft Word，以比较您选择的文档并保存带修订标记的结果。</string>

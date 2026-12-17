@@ -12,8 +12,18 @@ done
 lipo -create "$ROOT/build/WordRedline-arm64" "$ROOT/build/WordRedline-x86_64" -output "$APP/Contents/MacOS/WordRedline"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT/Resources/Compare.applescript" "$APP/Contents/Resources/Compare.applescript"
+icons="$ROOT/build/Redline.iconset"
+mkdir -p "$icons"
+for size in 16 32 128 256 512; do
+  for scale in 1 2; do
+    pixels=$((size * scale))
+    suffix=""
+    if [ "$scale" = 2 ]; then suffix="@2x"; fi
+    sips -z "$pixels" "$pixels" "$ROOT/../windows/assets/logo.png" --out "$icons/icon_${size}x${size}${suffix}.png"
+  done
+done
+iconutil -c icns "$icons" -o "$APP/Contents/Resources/Redline.icns"
 codesign --force --deep --sign - "$APP"
 "$APP/Contents/MacOS/WordRedline" --self-test
 codesign --verify --deep --strict "$APP"
-ditto -c -k --sequesterRsrc --keepParent "$APP" "$ROOT/build/Word-Redline-2.0-macOS-Universal.zip"
-echo "Built: $ROOT/build/Word-Redline-2.0-macOS-Universal.zip"
+ditto -c -k --sequesterRsrc --keepParent "$APP" "$ROOT/build/Word-Redline-2.3-macOS-Universal.zip"

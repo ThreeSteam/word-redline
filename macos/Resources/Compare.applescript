@@ -24,7 +24,8 @@ on run arguments
                 else
                     error "无法唯一识别 Word 的比较结果；请勿在比较过程中操作其他 Word 文档。"
                 end if
-                save as comparisonDocument file name destinationFile file format format document default
+                set changeCount to count of revisions of comparisonDocument
+                if changeCount > 0 then save as comparisonDocument file name destinationFile file format format document default
                 close comparisonDocument saving no
                 if sourceDocument is not comparisonDocument then
                     try
@@ -42,5 +43,5 @@ on run arguments
             end try
         end tell
     end timeout
-    return item 3 of arguments
+    return changeCount
 end run

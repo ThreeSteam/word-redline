@@ -9,7 +9,9 @@
 | 平台 | 下载文件 | 运行要求 | 验证状态 |
 | --- | --- | --- | --- |
 | Windows | [下载 2.3 绿色版](https://github.com/ThreeSteam/word-redline/releases/download/v2.3.0/Word-Redline-2.3-Windows-Portable.zip) | Windows 10/11 + Word 桌面版 | 已验证实际 Word 一对多比对 |
-| macOS | `Word-Redline-2.0-macOS-Universal.zip` | macOS 13+ + Word for Mac | 预览版；实际 Word 比对待实机验证 |
+| macOS | [下载 2.3 Universal 预览版](https://github.com/ThreeSteam/word-redline/releases/download/macos-v2.3.0/Word-Redline-2.3-macOS-Universal.zip) | macOS 13+ + Word for Mac | **未经实际测试** |
+
+> **macOS 2.3 未经实际测试。** 自动构建和窗口启动检查无法验证 Word for Mac 的比对、修订标记和文件保存。请先用文档副本试用并核对结果。
 
 绿色版无需安装本工具；完整解压后运行 EXE 或 App。Mac 包支持 Apple Silicon 和 Intel。**两版都不包含 Office，必须安装 Microsoft Word。**
 
@@ -59,7 +61,7 @@ Mac（需要 Xcode Command Line Tools）：
 bash macos/build.sh
 ```
 
-推送 `main` 运行双平台构建及配对测试。当前发布流程在推送 `v*` 标签且 Windows 构建通过后发布 Windows 绿色版。
+推送 `main` 运行双平台构建及配对测试。Windows 使用 `v*` 标签，macOS 2.3 通过 `macos-v2.3.0` 单独发布预览版。
 
 ## 数据处理与限制
 
@@ -72,7 +74,7 @@ bash macos/build.sh
 上传内容只包含程序、源码与说明，不包含实际工作文档、测试协议或本地任务日志。
 
 ## Windows 2.1
-Windows 11 风格界面、新应用图标，以及可选的自定义输出子文件夹（默认名称 Legal）。开关默认关闭。macOS 当前仍为 2.0。
+Windows 11 风格界面、新应用图标，以及可选的自定义输出子文件夹（默认名称 Legal）。开关默认关闭。
 
 ## Windows 2.2
 无修订时生成 `新版文件名 - 无差别.txt` 留痕，单组弹窗提示、批量统一汇总；支持原目录和自定义子文件夹保存，重名自动编号。参见 [2.2 更新说明](docs/release-2.2.md)。

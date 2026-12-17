@@ -35,14 +35,11 @@ enum Matcher {
         return !a.isEmpty && a == b ? 0.72 + 0.28 * similarity : similarity
     }
     static func suggest(old: [URL], new: [URL]) -> [Int] {
-        if old.count == 1 && new.count == 1 && old[0].standardizedFileURL != new[0].standardizedFileURL { return [0] }
+        if old.count == 1 { return new.map { $0.standardizedFileURL == old[0].standardizedFileURL ? -1 : 0 } }
         return new.indices.map { n in
             let ranked = old.indices.map { ($0, score(old[$0], new[n])) }.sorted { $0.1 > $1.1 }
             guard let best = ranked.first, best.1 >= 0.58 else { return -1 }
             if ranked.count > 1 && best.1 - ranked[1].1 < 0.10 { return -1 }
-            let reverse = new.indices.map { ($0, score(old[best.0], new[$0])) }.sorted { $0.1 > $1.1 }
-            guard reverse.first?.0 == n else { return -1 }
-            if reverse.count > 1 && reverse[0].1 - reverse[1].1 < 0.10 { return -1 }
             return best.0
         }
     }
@@ -55,7 +52,8 @@ enum Matcher {
         precondition(suggest(old: urls(["old.docx"]), new: urls(["new.docx"])) == [0], "Single pair")
         precondition(suggest(old: urls(["same.docx"]), new: urls(["same.docx"])) == [-1], "Same file")
         precondition(score(old[0], old[1]) < 0, "Conflicting kinds")
-        precondition(suggest(old: urls(["甲章程.docx"]), new: urls(["甲章程修订版.docx", "甲章程最终版.docx"])) == [-1,-1], "Duplicate candidates")
+        precondition(suggest(old: urls(["甲章程.docx"]), new: urls(["甲章程修订版.docx", "甲章程最终版.docx"])) == [0,0])
+        precondition(suggest(old: old, new: [new[0],new[0],new[1]]) == [2,2,0])
         print("PASS: six filename matching tests")
     }
 }
