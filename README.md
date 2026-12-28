@@ -1,4 +1,4 @@
-﻿# Word Redline
+# Word Redline
 
 **Windows / macOS 双平台 Word 文档比对工具。** 拖入新旧文件，核对配对后点击开始，调用 Microsoft Word 原生比较功能，自动保存带修订标记的 Redline 文档。
 
@@ -8,10 +8,10 @@
 
 | 平台 | 下载文件 | 运行要求 | 验证状态 |
 | --- | --- | --- | --- |
-| Windows | [下载 2.3 绿色版](https://github.com/ThreeSteam/word-redline/releases/download/v2.3.0/Word-Redline-2.3-Windows-Portable.zip) | Windows 10/11 + Word 桌面版 | 已验证实际 Word 一对多比对 |
-| macOS | [下载 2.3 Universal 预览版](https://github.com/ThreeSteam/word-redline/releases/download/macos-v2.3.0/Word-Redline-2.3-macOS-Universal.zip) | macOS 13+ + Word for Mac | **未经实际测试** |
+| Windows | [下载 2.4 绿色版](https://github.com/ThreeSteam/word-redline/releases/download/v2.4.0/Word-Redline-2.4-Windows-Portable.zip) | Windows 10/11 + Word 桌面版 | 已验证实际 Word 一对多比对 |
+| macOS | [下载 2.4 Universal 预览版](https://github.com/ThreeSteam/word-redline/releases/download/macos-v2.4.0/Word-Redline-2.4-macOS-Universal.zip) | macOS 13+ + Word for Mac | **未经实际测试** |
 
-> **macOS 2.3 未经实际测试。** 自动构建和窗口启动检查无法验证 Word for Mac 的比对、修订标记和文件保存。请先用文档副本试用并核对结果。
+> **macOS 2.4 未经实际测试。** 自动构建和窗口启动检查无法验证 Word for Mac 的比对、修订标记和文件保存。请先用文档副本试用并核对结果。
 
 绿色版无需安装本工具；完整解压后运行 EXE 或 App。Mac 包支持 Apple Silicon 和 Intel。**两版都不包含 Office，必须安装 Microsoft Word。**
 
@@ -20,9 +20,15 @@
 1. 左侧拖入一组旧版，右侧拖入一组新版。
 2. 检查配对预览，可手动选择对应旧版，不需要的行取消勾选。
 3. 点击 **开始比对**。仅拖入文件不会自动执行。
-4. 结果默认保存在各新版目录，重名自动编号。Windows 2.3 支持一份旧版对应多份新版，有修订时生成 Redline，无差别时生成 TXT 记录。详见 [2.3 更新说明](docs/release-2.3.md)。
+4. 结果默认保存在各新版目录，重名自动编号。支持一份旧版对应多份新版，有修订时生成 Redline，无差别时生成 TXT 记录。详见 [2.4 更新说明](docs/release-2.4.md)。
 
-配对根据投资协议 / 增资协议、股东协议、章程等关键词及文件名相似度生成建议，**不是正文语义识别**。候选不明确时需手动选择。输入支持 `.docx`、`.doc`、`.docm`，输出统一为 `.docx`。
+输入支持 `.docx`、`.doc`、`.docm`。有修订时输出 `.docx`。
+
+## 2.4 更新
+
+- 双平台根据文件名中的文档类型、项目名、短编号和部分相同文字建议配对。例如，“云帆股东协议”可匹配“云帆_SHA_final”。配对时不读取正文，请核对项目名称，候选接近时手动选择。
+- Windows 批量比对复用独立的 Word 实例，减少重复启动，比较选项保持不变。实际耗时取决于文档和 Word 的处理速度。
+- [macOS 预览版说明](docs/release-macos-2.4.md)列出了实机验证限制。
 
 ## 说明文档
 
@@ -61,7 +67,7 @@ Mac（需要 Xcode Command Line Tools）：
 bash macos/build.sh
 ```
 
-推送 `main` 运行双平台构建及配对测试。Windows 使用 `v*` 标签，macOS 2.3 通过 `macos-v2.3.0` 单独发布预览版。
+推送 `main` 运行双平台构建及配对测试。Windows 使用 `v*` 标签，macOS 2.4 通过 `macos-v2.4.0` 单独发布预览版。
 
 ## 数据处理与限制
 
