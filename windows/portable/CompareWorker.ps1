@@ -16,6 +16,10 @@ if ($JobFile) {
         @{ Phase=$text; At=(Get-Date).ToString('o') } | ConvertTo-Json | Set-Content -LiteralPath ($JobFile + '.phase') -Encoding UTF8
     }
     try {
+    while ($true) {
+        $success = $false
+        $oldDoc = $newDoc = $result = $tempOutput = $null
+    try {
         $job = Get-Content -LiteralPath $JobFile -Raw -Encoding UTF8 | ConvertFrom-Json
         foreach ($path in @($job.Old, $job.New)) {
             if (!(Test-Path -LiteralPath $path -PathType Leaf) -or [IO.Path]::GetExtension($path) -notin @('.docx','.doc','.docm')) { throw "文件不存在或格式不支持：$path" }
@@ -32,6 +36,7 @@ if ($JobFile) {
         }
         $stem = [IO.Path]::GetFileNameWithoutExtension($job.New)
         $tempOutput = Join-Path $folder ('redline-tmp-' + [guid]::NewGuid().ToString('N') + '.docx')
+        if ($null -eq $word) {
         SetPhase '启动独立 Word 实例'
         . "$PSScriptRoot\WordNative.ps1"
         $wordExe = (Get-ItemProperty 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\WINWORD.EXE' -ErrorAction SilentlyContinue).'(default)'
@@ -58,6 +63,7 @@ if ($JobFile) {
         $word.AutomationSecurity = 3
         $originalUpdateLinks = $word.Options.UpdateLinksAtOpen
         $word.Options.UpdateLinksAtOpen = $false
+        }
         SetPhase '打开旧版文档'
         $oldDoc = $word.Documents.Open($job.Old, $false, $true, $false)
         SetPhase '打开新版文档'
@@ -71,7 +77,7 @@ if ($JobFile) {
             SetPhase '保存无差别记录'
             $tempOutput = Join-Path $folder ('redline-tmp-' + [guid]::NewGuid().ToString('N') + '.txt')
             $record = @(
-                'Word Redline 2.3 比对记录'
+                'Word Redline 2.4 比对记录'
                 '比对结论：新旧文件无差别（Word 本次比较检测到 0 项修订）。'
                 ('比对完成时间：' + [DateTimeOffset]::Now.ToString('yyyy-MM-dd HH:mm:ss zzz'))
                 ('旧版文件名：' + [IO.Path]::GetFileName($job.Old))
@@ -133,16 +139,29 @@ if ($JobFile) {
             catch [IO.IOException] { if ([IO.File]::Exists($output)) { $index++; continue }; throw }
         }
         @{ Success = $true; Output = $output; Revisions = $revisionCount; NoDifference = $noDifference } | ConvertTo-Json | Set-Content -LiteralPath ($JobFile + '.result') -Encoding UTF8
+        $success = $true
     } catch {
         @{ Success = $false; Error = $_.Exception.Message } | ConvertTo-Json | Set-Content -LiteralPath ($JobFile + '.result') -Encoding UTF8
     } finally {
-        SetPhase '关闭比对实例'
+
         foreach ($doc in @($result,$newDoc,$oldDoc)) {
-            if ($null -ne $doc) { try { $doc.Close(0) } catch {}; try { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($doc) } catch {} }
+            if ($null -ne $doc) { try { $doc.Close(0) } catch { $success = $false }; try { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($doc) } catch {} }
         }
+        if ($tempOutput -and [IO.File]::Exists($tempOutput)) { Remove-Item -LiteralPath $tempOutput -Force }
+    }
+    if (!$success -or !$job.More -or $wordProcess.HasExited) { break }
+    # The UI only queues another job after reading the completed result.
+    [IO.File]::WriteAllText($JobFile + '.ready', '')
+    $deadline = [DateTime]::UtcNow.AddSeconds(20)
+    while (![IO.File]::Exists($JobFile + '.next')) {
+        if ([DateTime]::UtcNow -gt $deadline) { return }
+        Start-Sleep -Milliseconds 40
+    }
+    $JobFile = [IO.File]::ReadAllText($JobFile + '.next')
+    }
+    } finally {
         if ($null -ne $word) { try { if ($null -ne $originalUpdateLinks) { $word.Options.UpdateLinksAtOpen = $originalUpdateLinks } } catch {}; try { $word.Quit(0) } catch {}; try { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($word) } catch {} }
         if ($wordProcess -and !$wordProcess.HasExited) { try { $wordProcess.Kill() } catch {} }
-        if ($tempOutput -and [IO.File]::Exists($tempOutput)) { Remove-Item -LiteralPath $tempOutput -Force }
     }
     exit
 }

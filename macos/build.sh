@@ -26,4 +26,4 @@ iconutil -c icns "$icons" -o "$APP/Contents/Resources/Redline.icns"
 codesign --force --deep --sign - "$APP"
 "$APP/Contents/MacOS/WordRedline" --self-test
 codesign --verify --deep --strict "$APP"
-ditto -c -k --sequesterRsrc --keepParent "$APP" "$ROOT/build/Word-Redline-2.3-macOS-Universal.zip"
+ditto -c -k --sequesterRsrc --keepParent "$APP" "$ROOT/build/Word-Redline-2.4-macOS-Universal.zip"

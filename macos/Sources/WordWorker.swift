@@ -60,7 +60,7 @@ enum WordWorker {
         if count == 0 {
             artifact = workspace.appendingPathComponent("Record.txt")
             let record = """
-            Word Redline 2.3 · macOS
+            Word Redline 2.4 · macOS
             新旧文件无差别。Word 本次比较返回 0 项修订，不代表两个文件的二进制内容完全一致。
             完成时间 \(ISO8601DateFormatter().string(from:Date()))
             旧版 \(old.lastPathComponent)

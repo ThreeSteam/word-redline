@@ -168,7 +168,7 @@ struct MainView: View {
                 Image(nsImage:NSApplication.shared.applicationIconImage).resizable().frame(width:44,height:44)
                 Text("Word Redline").font(.title.bold())
                 Spacer()
-                Text("macOS  2.3 · 预览版").foregroundColor(.secondary)
+                Text("macOS  2.4 · 预览版").foregroundColor(.secondary)
             }
             HStack(alignment: .top, spacing: 20) { FilePane(model: model, old: true); FilePane(model: model, old: false) }
             Text("确认配对    ·    同一份旧版可以配对多份新版").font(.callout)
@@ -216,7 +216,7 @@ struct MainView: View {
 }
 
 struct RedlineApp: App {
-    var body: some Scene { WindowGroup("Word Redline 2.3") { MainView() }.commands { CommandGroup(replacing: .newItem) {} } }
+    var body: some Scene { WindowGroup("Word Redline 2.4") { MainView() }.commands { CommandGroup(replacing: .newItem) {} } }
 }
 
 @main enum EntryPoint {

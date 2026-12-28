@@ -75,6 +75,7 @@ public class RedlineModel : Observable {
     readonly JavaScriptSerializer json=new JavaScriptSerializer();
     readonly DispatcherTimer timer=new DispatcherTimer();
     readonly Queue<Pair> queue=new Queue<Pair>();
+    string ownerJob;
     Process worker; Pair active; string job; DateTime started; bool busy,subfolder;
     string subfolderName="Legal",message="准备好文档后，就可以开始了。",summary="支持多文件批量配对";
     int total,finished,failed,unchanged; bool batchSubfolder; string batchFolder; string testDirectory;
@@ -176,19 +177,27 @@ public class RedlineModel : Observable {
         errors.Clear();
         SetBusy(true);Changed("CanOpen");Next();if(busy)timer.Start();return true;
     }
-    void Next(){
+    void Next(bool reuse=false){
+        string previous=job;
         if(queue.Count==0){Finish();return;}active=queue.Dequeue();job=Path.Combine(session,Guid.NewGuid().ToString("N")+".json");
         try{
-            File.WriteAllText(job,json.Serialize(new {Old=OldFiles[active.OldIndex].FullPath,New=active.NewPath,UseSubfolder=batchSubfolder,SubfolderName=batchFolder}),new UTF8Encoding(true));
+            File.WriteAllText(job,json.Serialize(new {Old=OldFiles[active.OldIndex].FullPath,New=active.NewPath,More=queue.Count>0,UseSubfolder=batchSubfolder,SubfolderName=batchFolder}),new UTF8Encoding(true));
+            if(reuse){
+                File.WriteAllText(previous+".tmp",job);
+                File.Move(previous+".tmp",previous+".next");
+            }else{
+            ownerJob=job;
             var info=new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),@"WindowsPowerShell\v1.0\powershell.exe"),"-NoProfile -STA -ExecutionPolicy Bypass -File \""+Path.Combine(folder,"CompareWorker.ps1")+"\" -JobFile \""+job+"\"");
-            info.UseShellExecute=false;info.CreateNoWindow=true;info.WorkingDirectory=folder;worker=Process.Start(info);started=DateTime.Now;active.Advance(1);grid.ScrollIntoView(active);Message="正在比对 "+(finished+1)+" / "+total+"  ·  "+active.NewName;Changed("Progress");
-        }catch(Exception ex){Complete("启动失败："+ex.Message,null);}
+            info.UseShellExecute=false;info.CreateNoWindow=true;info.WorkingDirectory=folder;worker=Process.Start(info);
+            }
+            started=DateTime.Now;active.Advance(1);grid.ScrollIntoView(active);Message="正在比对 "+(finished+1)+" / "+total+"  ·  "+active.NewName;Changed("Progress");
+        }catch(Exception ex){if(reuse)StopOwned();Complete("启动失败："+ex.Message,null);}
     }
     Dictionary<string,object> Read(string file){return json.Deserialize<Dictionary<string,object>>(File.ReadAllText(file,Encoding.UTF8));}
     void Poll(){
         if(!busy||worker==null)return;
         try{
-            if(!worker.HasExited){
+            if(!worker.HasExited&&!File.Exists(job+".ready")){
                 string phase="启动比对进程";DateTime at=started;
                 try{var p=Read(job+".phase");phase=(string)p["Phase"];at=DateTime.Parse((string)p["At"]);}catch{}
                 active.Advance(phase=="打开旧版文档"?2:phase=="打开新版文档"?3:phase=="比较文档"?4:phase.StartsWith("保存")||phase=="关闭比对实例"?5:1);
@@ -200,11 +209,13 @@ public class RedlineModel : Observable {
         }catch(Exception ex){StopOwned();Complete(ex.Message,null);}
     }
     void Complete(string error,string output,bool noDifference=false){
-        if(worker!=null){worker.Dispose();worker=null;}active.Output=output;active.SetStatus(error==null?(noDifference?"无差别":"存在修订"):"比对失败",error==null?"success":"error",error??output);if(error!=null){failed++;errors.Add(active.NewName+" — "+error);}else if(noDifference)unchanged++;finished++;Changed("CanOpen","Progress");Next();
+        bool reuse=error==null && queue.Count>0 && File.Exists(job+".ready") && !worker.HasExited;
+        if(!reuse&&worker!=null){worker.Dispose();worker=null;}
+        active.Output=output;active.SetStatus(error==null?(noDifference?"无差别":"存在修订"):"比对失败",error==null?"success":"error",error??output);if(error!=null){failed++;errors.Add(active.NewName+" — "+error);}else if(noDifference)unchanged++;finished++;Changed("CanOpen","Progress");Next(reuse);
     }
     void StopOwned(){
         if(worker!=null&&!worker.HasExited){worker.Kill();worker.WaitForExit(2000);}
-        try{var o=Read(job+".owner");using(var p=Process.GetProcessById(Convert.ToInt32(o["Id"])))if(p.ProcessName.Equals("WINWORD",StringComparison.OrdinalIgnoreCase)&&p.StartTime.Ticks==Convert.ToInt64(o["Ticks"]))p.Kill();}catch{}
+        try{var o=Read(ownerJob+".owner");using(var p=Process.GetProcessById(Convert.ToInt32(o["Id"])))if(p.ProcessName.Equals("WINWORD",StringComparison.OrdinalIgnoreCase)&&p.StartTime.Ticks==Convert.ToInt64(o["Ticks"]))p.Kill();}catch{}
     }
     void Cancel(){timer.Stop();StopOwned();if(worker!=null){worker.Dispose();worker=null;}if(active!=null)active.SetStatus("已停止","pending");foreach(var p in queue)p.SetStatus("未执行","pending");queue.Clear();SetBusy(false);Message="已停止。已生成的结果仍保留在输出文件夹。";}
     void Finish(){
@@ -256,6 +267,12 @@ public static class Program {
     static void Screenshot(Window window,string file){window.UpdateLayout();var content=(FrameworkElement)window.Content;var bmp=new RenderTargetBitmap((int)content.ActualWidth,(int)content.ActualHeight,96,96,PixelFormats.Pbgra32);var visual=new DrawingVisual();using(var dc=visual.RenderOpen()){dc.DrawRectangle(window.Background,null,new Rect(0,0,content.ActualWidth,content.ActualHeight));dc.DrawRectangle(new VisualBrush(content),null,new Rect(0,0,content.ActualWidth,content.ActualHeight));}bmp.Render(visual);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bmp));using(var stream=File.Create(file))encoder.Save(stream);}
     static void Assert(bool ok,string why){if(!ok)throw new Exception(why);}
     static void SelfTest(){
+        Assert(MatchFiles.Suggest(new[]{"old/远山股东协议.docx","old/云帆股东协议.docx","old/远山保密协议.docx","old/远山公司章程.docx"},new[]{"new/云帆_SHA_final.docx","new/远山_NDA_v3.docx","new/AOA_远山.docx","new/SHA_远山.docx"}).SequenceEqual(new[]{1,2,3,0}),"keyword case 0");
+        Assert(MatchFiles.Suggest(new[]{"old/1号基金合伙协议.docx","old/2号基金合伙协议.docx"},new[]{"new/2号基金_LPA_20261201.docx","new/１号基金_合伙协议_修订版.docx"}).SequenceEqual(new[]{1,0}),"keyword case 1");
+        Assert(MatchFiles.Suggest(new[]{"old/董事会决议.docx","old/股东会决议.docx","old/公司章程.docx","old/章程修正案.docx"},new[]{"new/20261201 花城股东决定.docx","new/花城董事决定.docx","new/花城章程修订案.docx","new/花城章程.docx"}).SequenceEqual(new[]{1,0,3,2}),"keyword case 2");
+        Assert(MatchFiles.Suggest(new[]{"old/交割清单.docx","old/付款通知书.docx"},new[]{"new/云帆新能源A轮融资项目-付款通知书-内部反馈.docx","new/华南某项目第3轮交割清单.docx"}).SequenceEqual(new[]{1,0}),"keyword case 3");
+        Assert(MatchFiles.Suggest(new[]{"old/华北投资协议.docx","old/华南投资协议.docx"},new[]{"new/投资协议最终版.docx","new/西部投资协议.docx","new/华南增资协议.docx"}).SequenceEqual(new[]{-1,-1,1}),"keyword case 4");
+        Assert(MatchFiles.Suggest(new[]{"old/甲股份转让协议.docx","old/乙保密合同.docx"},new[]{"new/甲SPA.docx","new/乙NDA.docx","new/甲股份转让协议（受让方）.docx"}).SequenceEqual(new[]{0,1,0}),"keyword case 5");
         Assert(MatchFiles.Suggest(new[]{"股份转让协议.docx"},new[]{"甲.docx","乙.docx","股份转让协议.docx"}).SequenceEqual(new[]{0,0,-1}),"one to many");
         Assert(MatchFiles.Suggest(new[]{"股份转让协议.docx","章程.docx"},new[]{"股份转让协议甲.docx","股份转让协议乙.docx","新版章程.docx"}).SequenceEqual(new[]{0,0,1}),"reuse with multiple originals");
         Assert(MatchFiles.Suggest(new[]{"甲投资协议.docx","甲股东协议.docx","甲章程.docx"},new[]{"乙章程新版.docx","乙增资协议.docx","乙股东协议.docx"}).SequenceEqual(new[]{2,0,1}),"keyword pairing");

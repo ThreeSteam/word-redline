@@ -1,10 +1,15 @@
-# Word Redline 2.3 for macOS
+# Word Redline 2.4 for macOS
+
+2.4 文件名配对
+
+按文件类型、项目名和部分连续文字匹配。支持 SHA、SPA、NDA、AOA、LPA 等独立简称，保留短编号，过滤常见日期和版本。多份旧版得分接近时请手动选择。仅有一份旧版时默认复用，请核对每行。
+
 
 > **本预览版未经实际测试。尚未在装有 Word 的 Mac 上完成比对和保存验证。**
 
 ## 下载与启动
 
-在仓库 **Releases** 下载 `Word-Redline-2.3-macOS-Universal.zip`，完整解压后将 `Word Redline.app` 放到“应用程序”或其他位置运行。
+在仓库 **Releases** 下载 `Word-Redline-2.4-macOS-Universal.zip`，完整解压后将 `Word Redline.app` 放到“应用程序”或其他位置运行。
 
 - 需要 macOS 13+ 和可正常使用的 Microsoft Word for Mac 桌面版。
 - App 同时包含 Apple Silicon（arm64）和 Intel（x86_64）代码，运行已构建版本不需要 Python 或 Xcode。
