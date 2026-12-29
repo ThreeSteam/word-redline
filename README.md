@@ -8,10 +8,10 @@
 
 | 平台 | 下载文件 | 运行要求 | 验证状态 |
 | --- | --- | --- | --- |
-| Windows | [下载 2.4 绿色版](https://github.com/ThreeSteam/word-redline/releases/download/v2.4.0/Word-Redline-2.4-Windows-Portable.zip) | Windows 10/11 + Word 桌面版 | 已验证实际 Word 一对多比对 |
-| macOS | [下载 2.4 Universal 预览版](https://github.com/ThreeSteam/word-redline/releases/download/macos-v2.4.0/Word-Redline-2.4-macOS-Universal.zip) | macOS 13+ + Word for Mac | **未经实际测试** |
+| Windows | [下载 2.5 绿色版](https://github.com/ThreeSteam/word-redline/releases/download/v2.5.0/Word-Redline-2.5-Windows-Portable.zip) | Windows 10/11 + Word 桌面版 | 已验证实际 Word 一对多比对 |
+| macOS | [下载 2.5 Universal 预览版](https://github.com/ThreeSteam/word-redline/releases/download/macos-v2.5.0/Word-Redline-2.5-macOS-Universal.zip) | macOS 13+ + Word for Mac | **未经实际测试** |
 
-> **macOS 2.4 未经实际测试。** 自动构建和窗口启动检查无法验证 Word for Mac 的比对、修订标记和文件保存。请先用文档副本试用并核对结果。
+> **macOS 2.5 未经实际测试。** 自动构建和窗口启动检查无法验证 Word for Mac 的比对、修订标记和文件保存。请先用文档副本试用并核对结果。
 
 绿色版无需安装本工具；完整解压后运行 EXE 或 App。Mac 包支持 Apple Silicon 和 Intel。**两版都不包含 Office，必须安装 Microsoft Word。**
 
@@ -20,15 +20,22 @@
 1. 左侧拖入一组旧版，右侧拖入一组新版。
 2. 检查配对预览，可手动选择对应旧版，不需要的行取消勾选。
 3. 点击 **开始比对**。仅拖入文件不会自动执行。
-4. 结果默认保存在各新版目录，重名自动编号。支持一份旧版对应多份新版，有修订时生成 Redline，无差别时生成 TXT 记录。详见 [2.4 更新说明](docs/release-2.4.md)。
+4. 结果默认保存在各新版目录，重名自动编号。支持一份旧版对应多份新版，有修订时生成 Redline，无差别时生成 TXT 记录。详见 [Windows 2.5 更新说明](docs/release-2.5.md)。
 
 输入支持 `.docx`、`.doc`、`.docm`。有修订时输出 `.docx`。
 
-## 2.4 更新
+## 2.5 更新
 
-- 双平台根据文件名中的文档类型、项目名、短编号和部分相同文字建议配对。例如，“云帆股东协议”可匹配“云帆_SHA_final”。配对时不读取正文，请核对项目名称，候选接近时手动选择。
-- Windows 批量比对复用独立的 Word 实例，减少重复启动，比较选项保持不变。实际耗时取决于文档和 Word 的处理速度。
-- [macOS 预览版说明](docs/release-macos-2.4.md)列出了实机验证限制。
+比对前可切换模式，默认使用稳定模式。两端统一了完成提示和错误弹窗的样式。
+
+| 平台 | 稳定 | 高效 | 极速 |
+| --- | --- | --- | --- |
+| Windows 独立 Word 比较实例上限 | 1 | 3 | 7 |
+| macOS 文件准备、校验和保存的并发组数上限 | 1 | 3 | 7 |
+
+Windows 并发失败的组会自动串行重试一次。多个 Word 实例会增加内存和启动开销，建议先试高效模式。Mac 通过同一 Word 会话逐组执行比较，避免不同组的结果混淆。详见 [macOS 预览版说明](docs/release-macos-2.5.md)。
+
+配对建议依据文件名中的文档类型、项目名、短编号和部分相同文字生成。配对时不读取正文，请核对项目名称，候选接近时手动选择。
 
 ## 说明文档
 
@@ -67,7 +74,7 @@ Mac（需要 Xcode Command Line Tools）：
 bash macos/build.sh
 ```
 
-推送 `main` 运行双平台构建及配对测试。Windows 使用 `v*` 标签，macOS 2.4 通过 `macos-v2.4.0` 单独发布预览版。
+推送 `main` 运行双平台构建及配对测试。Windows 使用 `v*` 标签，macOS 2.5 通过 `macos-v2.5.0` 单独发布预览版。
 
 ## 数据处理与限制
 
