@@ -1,4 +1,8 @@
-# Word Redline 2.4 for macOS
+# Word Redline 2.5 for macOS
+
+## 2.5 批量模式
+
+默认稳定模式按顺序处理。高效和极速模式最多同时处理 3 组和 7 组文件的准备、校验和保存。Word for Mac 共用同一个 AppleScript 会话，Word 比较始终逐组执行，避免混淆不同组的结果。增加并发不保证提速。停止后未进入 Word 的任务会跳过并清理临时副本。
 
 2.4 文件名配对
 
@@ -9,7 +13,7 @@
 
 ## 下载与启动
 
-在仓库 **Releases** 下载 `Word-Redline-2.4-macOS-Universal.zip`，完整解压后将 `Word Redline.app` 放到“应用程序”或其他位置运行。
+在仓库 **Releases** 下载 `Word-Redline-2.5-macOS-Universal.zip`，完整解压后将 `Word Redline.app` 放到“应用程序”或其他位置运行。
 
 - 需要 macOS 13+ 和可正常使用的 Microsoft Word for Mac 桌面版。
 - App 同时包含 Apple Silicon（arm64）和 Intel（x86_64）代码，运行已构建版本不需要 Python 或 Xcode。

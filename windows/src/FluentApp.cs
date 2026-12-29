@@ -75,8 +75,17 @@ public class RedlineModel : Observable {
     readonly JavaScriptSerializer json=new JavaScriptSerializer();
     readonly DispatcherTimer timer=new DispatcherTimer();
     readonly Queue<Pair> queue=new Queue<Pair>();
-    string ownerJob;
-    Process worker; Pair active; string job; DateTime started; bool busy,subfolder;
+    sealed class Slot {
+        public Process Worker;
+        public Pair Row;
+        public string Job, Owner;
+        public DateTime Started;
+    }
+    readonly List<Slot> slots=new List<Slot>();
+    readonly Queue<Pair> retries=new Queue<Pair>();
+    bool busy,subfolder,retrying;
+    int limit,peak,retried;
+    public int ModeIndex {get;set;}
     string subfolderName="Legal",message="准备好文档后，就可以开始了。",summary="支持多文件批量配对";
     int total,finished,failed,unchanged; bool batchSubfolder; string batchFolder; string testDirectory;
     public bool CanEdit {get{return !busy;}}
@@ -84,7 +93,7 @@ public class RedlineModel : Observable {
     public bool CanOpen {get{return grid!=null && grid.SelectedItem is Pair && File.Exists(((Pair)grid.SelectedItem).Output);}}
     public Visibility BusyVisibility {get{return busy?Visibility.Visible:Visibility.Collapsed;}}
     public Visibility ProgressVisibility {get{return busy?Visibility.Visible:Visibility.Collapsed;}}
-    public double Progress {get{return total==0?0:100.0*(finished+(busy&&active!=null?active.Step/6.0:0))/total;}}
+    public double Progress {get{return total==0?0:100.0*(finished+(busy?slots.Sum(x=>x.Row==null?0:x.Row.Step/6.0):0))/total;}}
     public string Message {get{return message;}set{message=value;Changed("Message");}}
     public string PairSummary {get{return summary;}}
     public bool UseSubfolder {get{return subfolder;}set{subfolder=value;Changed("UseSubfolder","CanNameFolder","SaveHint","SaveHintColor");}}
@@ -110,11 +119,14 @@ public class RedlineModel : Observable {
         }
         oldList.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Delete && CanEdit){Remove(true);e.Handled=true;}};
         newList.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Delete && CanEdit){Remove(false);e.Handled=true;}};
+        Find<RadioButton>("Stable").Checked+=(s,e)=>ModeIndex=0;
+        Find<RadioButton>("Fast").Checked+=(s,e)=>ModeIndex=1;
+        Find<RadioButton>("Turbo").Checked+=(s,e)=>ModeIndex=2;
         Find<Button>("Start").Click+=(s,e)=>Begin();Find<Button>("Cancel").Click+=(s,e)=>Cancel();
         Find<Button>("Clear").Click+=(s,e)=>{OldFiles.Clear();NewFiles.Clear();Refresh();};
         Find<Button>("OpenOutput").Click+=(s,e)=>OpenOutput();grid.SelectionChanged+=(s,e)=>Changed("CanOpen");
         grid.MouseDoubleClick+=(s,e)=>{if(CanOpen)OpenOutput();};
-        Window.Closing+=(s,e)=>{if(busy&&worker!=null)Cancel();};
+        Window.Closing+=(s,e)=>{if(busy)Cancel();};
         using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("logo.png")) {
             var logo=new BitmapImage();logo.BeginInit();logo.CacheOption=BitmapCacheOption.OnLoad;logo.StreamSource=stream;logo.EndInit();logo.Freeze();Find<Image>("BrandIcon").Source=logo;
         }
@@ -144,17 +156,32 @@ public class RedlineModel : Observable {
     void UpdateSummary(){summary=Pairs.Count==0?"支持多文件批量配对":Pairs.Count+" 组文档  ·  "+Pairs.Count(p=>p.OldIndex>=0)+" 组已配对";Changed("PairSummary");}
     void SetBusy(bool value){busy=value;Changed("CanEdit","CanNameFolder","BusyVisibility","ProgressVisibility","Progress");}
     readonly List<string> errors=new List<string>();
-    void Alert(string title,string text){
+    Window Notice(string title,string text,bool success){
         var dialog=new Window {Owner=Window,WindowStartupLocation=WindowStartupLocation.CenterOwner,
-            Title=title,Width=450,SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.NoResize,
-            ShowInTaskbar=false,Background=Brushes.White,FontFamily=Window.FontFamily};
-        var panel=new StackPanel {Margin=new Thickness(24)};
-        panel.Children.Add(new TextBlock {Text=title,FontSize=19,FontWeight=FontWeights.SemiBold,Foreground=Brushes.Firebrick});
-        panel.Children.Add(new ScrollViewer {MaxHeight=220,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
-            Content=new TextBlock {Text=text,TextWrapping=TextWrapping.Wrap,FontSize=14,Margin=new Thickness(0,14,0,20)}});
-        var ok=new Button {Content="知道了",IsDefault=true,IsCancel=true,Width=98,HorizontalAlignment=HorizontalAlignment.Right,Style=(Style)Window.FindResource("Primary")};
+            Title=title,Width=480,SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.NoResize,
+            WindowStyle=WindowStyle.None,AllowsTransparency=true,ShowInTaskbar=false,
+            Background=Brushes.Transparent,FontFamily=Window.FontFamily,Foreground=Window.Foreground,Icon=Window.Icon};
+        var panel=new StackPanel {Margin=new Thickness(26,24,26,22)};
+        var header=new StackPanel {Orientation=Orientation.Horizontal};
+        var accent=success?(Brush)Window.FindResource("Accent"):new SolidColorBrush(Color.FromRgb(196,72,60));
+        header.Children.Add(new Border {Width=38,Height=38,CornerRadius=new CornerRadius(19),
+            Background=new SolidColorBrush(success?Color.FromRgb(232,241,255):Color.FromRgb(255,239,236)),
+            Child=new TextBlock {FontFamily=new FontFamily("Segoe MDL2 Assets"),Text=success?"\uE73E":"\uE7BA",
+                FontSize=19,Foreground=accent,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}});
+        header.Children.Add(new TextBlock {Text=title,FontSize=20,FontWeight=FontWeights.SemiBold,
+            VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(14,0,0,0)});
+        panel.Children.Add(header);
+        panel.Children.Add(new ScrollViewer {MaxHeight=240,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=new Thickness(0,18,0,22),
+            Content=new TextBlock {Text=text,Foreground=new SolidColorBrush(Color.FromRgb(76,95,124)),TextWrapping=TextWrapping.Wrap,FontSize=14,LineHeight=23}});
+        var ok=new Button {Content=success?"完成":"知道了",IsDefault=true,IsCancel=true,Width=102,HorizontalAlignment=HorizontalAlignment.Right,Style=(Style)Window.FindResource("Primary")};
         ok.Click+=(s,e)=>dialog.Close();
-        panel.Children.Add(ok);dialog.Content=panel;dialog.ShowDialog();
+        panel.Children.Add(ok);
+        dialog.Content=new Border {Style=(Style)Window.FindResource("Card"),Margin=new Thickness(18),Child=panel};
+        return dialog;
+    }
+    void Alert(string title,string text){Notice(title,text,false).ShowDialog();}
+    public Window PreviewNotice(){
+        return Notice("批量比对完成","共 8 组，5 组存在修订，3 组无差别。\n结果已保存到各新版目录下的「Legal」。",true);
     }
     bool Block(string reason){
         Message=reason;
@@ -174,67 +201,132 @@ public class RedlineModel : Observable {
         try{Directory.CreateDirectory(session);}catch(Exception ex){return Block(ex.Message);}
         batchSubfolder=UseSubfolder;batchFolder=SubfolderName;total=selected.Length;finished=failed=unchanged=0;queue.Clear();
         foreach(var p in selected){p.Output=null;p.SetStatus("等待比对","ready");queue.Enqueue(p);}
-        errors.Clear();
-        SetBusy(true);Changed("CanOpen");Next();if(busy)timer.Start();return true;
+        errors.Clear();retries.Clear();retrying=false;peak=retried=0;
+        limit=Math.Min(total,ModeIndex==2?7:ModeIndex==1?3:1);
+        SetBusy(true);Changed("CanOpen");Dispatch();if(busy)timer.Start();return true;
     }
-    void Next(bool reuse=false){
-        string previous=job;
-        if(queue.Count==0){Finish();return;}active=queue.Dequeue();job=Path.Combine(session,Guid.NewGuid().ToString("N")+".json");
-        try{
-            File.WriteAllText(job,json.Serialize(new {Old=OldFiles[active.OldIndex].FullPath,New=active.NewPath,More=queue.Count>0,UseSubfolder=batchSubfolder,SubfolderName=batchFolder}),new UTF8Encoding(true));
-            if(reuse){
-                File.WriteAllText(previous+".tmp",job);
-                File.Move(previous+".tmp",previous+".next");
-            }else{
-            ownerJob=job;
-            var info=new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),@"WindowsPowerShell\v1.0\powershell.exe"),"-NoProfile -STA -ExecutionPolicy Bypass -File \""+Path.Combine(folder,"CompareWorker.ps1")+"\" -JobFile \""+job+"\"");
-            info.UseShellExecute=false;info.CreateNoWindow=true;info.WorkingDirectory=folder;worker=Process.Start(info);
+    void Dispatch(){
+        // Drain all independent instances before retrying failed pairs serially.
+        while(true){
+            while(queue.Count>0 && slots.Count<limit){
+                var slot=new Slot();slots.Add(slot);StartJob(slot);
             }
-            started=DateTime.Now;active.Advance(1);grid.ScrollIntoView(active);Message="正在比对 "+(finished+1)+" / "+total+"  ·  "+active.NewName;Changed("Progress");
-        }catch(Exception ex){if(reuse)StopOwned();Complete("启动失败："+ex.Message,null);}
+            if(slots.Count>0)break;
+            if(retries.Count==0){Finish();return;}
+            limit=1;retrying=true;retried=retries.Count;
+            while(retries.Count>0)queue.Enqueue(retries.Dequeue());
+        }
+        peak=Math.Max(peak,slots.Count);
+        var running=slots.Where(x=>x.Row!=null).ToArray();
+        string prefix=retrying?"稳定模式重试": "正在比对";
+        Message=running.Length==0?"正在关闭 Word 实例…":
+            limit==1?prefix+" "+(finished+1)+" / "+total+"  ·  "+running[0].Row.NewName+"  ·  "+(int)(DateTime.Now-running[0].Started).TotalSeconds+" 秒":
+            "已完成 "+finished+" / "+total+"  ·  "+running.Length+" 组比对中"+(retries.Count>0?"  ·  "+retries.Count+" 组待重试":"");
+        Changed("Progress");
+    }
+    void StartJob(Slot slot){
+        string previous=slot.Job;
+        var row=slot.Row=queue.Dequeue();
+        string job=slot.Job=Path.Combine(session,Guid.NewGuid().ToString("N")+".json");
+        try{
+            File.WriteAllText(job,json.Serialize(new {Old=OldFiles[row.OldIndex].FullPath,New=row.NewPath,More=queue.Count>0,UseSubfolder=batchSubfolder,SubfolderName=batchFolder}),new UTF8Encoding(true));
+            if(slot.Worker!=null){
+                Signal(previous,job);
+            }else{
+                slot.Owner=job;
+                var info=new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),@"WindowsPowerShell\v1.0\powershell.exe"),"-NoProfile -STA -ExecutionPolicy Bypass -File \""+Path.Combine(folder,"CompareWorker.ps1")+"\" -JobFile \""+job+"\"");
+                info.UseShellExecute=false;info.CreateNoWindow=true;info.WorkingDirectory=folder;slot.Worker=Process.Start(info);
+            }
+            slot.Started=DateTime.Now;row.Advance(1);if(limit==1)grid.ScrollIntoView(row);
+        }catch(Exception ex){Fail(slot,"启动失败："+ex.Message);}
+    }
+    static void Signal(string previous,string next){
+        File.WriteAllText(previous+".tmp",next);
+        File.Move(previous+".tmp",previous+".next");
     }
     Dictionary<string,object> Read(string file){return json.Deserialize<Dictionary<string,object>>(File.ReadAllText(file,Encoding.UTF8));}
     void Poll(){
-        if(!busy||worker==null)return;
-        try{
-            if(!worker.HasExited&&!File.Exists(job+".ready")){
-                string phase="启动比对进程";DateTime at=started;
-                try{var p=Read(job+".phase");phase=(string)p["Phase"];at=DateTime.Parse((string)p["At"]);}catch{}
-                active.Advance(phase=="打开旧版文档"?2:phase=="打开新版文档"?3:phase=="比较文档"?4:phase.StartsWith("保存")||phase=="关闭比对实例"?5:1);
-                Changed("Progress");
-                Message="正在比对 "+(finished+1)+" / "+total+"  ·  "+active.NewName+"  ·  "+(int)(DateTime.Now-started).TotalSeconds+" 秒";
-                if((DateTime.Now-at).TotalSeconds>(phase=="比较文档"?600:90)){StopOwned();Complete("超时："+phase,null);}return;
-            }
-            var r=Read(job+".result");Complete(Convert.ToBoolean(r["Success"])?null:Convert.ToString(r["Error"]),r.ContainsKey("Output")?Convert.ToString(r["Output"]):null,r.ContainsKey("NoDifference")&&Convert.ToBoolean(r["NoDifference"]));
-        }catch(Exception ex){StopOwned();Complete(ex.Message,null);}
+        if(!busy)return;
+        foreach(var slot in slots.ToArray()){
+            try{Check(slot);}catch(Exception ex){Fail(slot,ex.Message);}
+        }
+        Dispatch();
     }
-    void Complete(string error,string output,bool noDifference=false){
-        bool reuse=error==null && queue.Count>0 && File.Exists(job+".ready") && !worker.HasExited;
-        if(!reuse&&worker!=null){worker.Dispose();worker=null;}
-        active.Output=output;active.SetStatus(error==null?(noDifference?"无差别":"存在修订"):"比对失败",error==null?"success":"error",error??output);if(error!=null){failed++;errors.Add(active.NewName+" — "+error);}else if(noDifference)unchanged++;finished++;Changed("CanOpen","Progress");Next(reuse);
+    void Check(Slot slot){
+        string job=slot.Job;
+        var row=slot.Row;
+        bool exited=slot.Worker.HasExited;
+        if(row==null){
+            if(exited)Release(slot,false);
+            else if((DateTime.Now-slot.Started).TotalSeconds>30)Release(slot,true);
+            return;
+        }
+        if(!exited&&!File.Exists(job+".ready")){
+            string phase="启动比对进程";DateTime at=slot.Started;
+            try{var p=Read(job+".phase");phase=(string)p["Phase"];at=DateTime.Parse((string)p["At"]);}catch{}
+            row.Advance(phase=="打开旧版文档"?2:phase=="打开新版文档"?3:phase=="比较文档"?4:phase.StartsWith("保存")?5:1);
+            if((DateTime.Now-at).TotalSeconds<=(phase=="比较文档"?600:90))return;
+            if(!File.Exists(job+".result")){Fail(slot,"超时："+phase);return;}
+            StopOwned(slot);exited=true;
+        }
+        var r=Read(job+".result");
+        if(!Convert.ToBoolean(r["Success"])){Fail(slot,Convert.ToString(r["Error"]));return;}
+        row.Output=(string)r["Output"];
+        bool same=Convert.ToBoolean(r["NoDifference"]);
+        row.SetStatus(same?"无差别":"存在修订","success",row.Output);
+        if(same)unchanged++;
+        finished++;slot.Row=null;Changed("CanOpen");
+        if(exited)Release(slot,false);
+        else if(queue.Count>0)StartJob(slot);
+        else {slot.Started=DateTime.Now;Signal(job,"");}
     }
-    void StopOwned(){
-        if(worker!=null&&!worker.HasExited){worker.Kill();worker.WaitForExit(2000);}
-        try{var o=Read(ownerJob+".owner");using(var p=Process.GetProcessById(Convert.ToInt32(o["Id"])))if(p.ProcessName.Equals("WINWORD",StringComparison.OrdinalIgnoreCase)&&p.StartTime.Ticks==Convert.ToInt64(o["Ticks"]))p.Kill();}catch{}
+    void Fail(Slot slot,string error){
+        var row=slot.Row;
+        Release(slot,true);
+        if(row==null)return;
+        if(limit>1){
+            retries.Enqueue(row);row.SetStatus("待串行重试","pending",error);
+        }else{
+            row.SetStatus("比对失败","error",error);
+            errors.Add(row.NewName+" — "+error);failed++;finished++;
+        }
     }
-    void Cancel(){timer.Stop();StopOwned();if(worker!=null){worker.Dispose();worker=null;}if(active!=null)active.SetStatus("已停止","pending");foreach(var p in queue)p.SetStatus("未执行","pending");queue.Clear();SetBusy(false);Message="已停止。已生成的结果仍保留在输出文件夹。";}
+    void StopOwned(Slot slot){
+        try{if(slot.Worker!=null&&!slot.Worker.HasExited){slot.Worker.Kill();slot.Worker.WaitForExit(2000);}}catch{}
+        try{var o=Read(slot.Owner+".owner");using(var p=Process.GetProcessById(Convert.ToInt32(o["Id"])))if(p.ProcessName.Equals("WINWORD",StringComparison.OrdinalIgnoreCase)&&p.StartTime.Ticks==Convert.ToInt64(o["Ticks"]))p.Kill();}catch{}
+    }
+    void Release(Slot slot,bool stop){
+        if(stop)StopOwned(slot);
+        if(slot.Worker!=null)slot.Worker.Dispose();
+        slots.Remove(slot);
+    }
+    void Cancel(){
+        timer.Stop();
+        foreach(var slot in slots.ToArray()){
+            Release(slot,true);
+            if(slot.Row!=null)slot.Row.SetStatus("已停止","pending");
+        }
+        foreach(var p in queue.Concat(retries))p.SetStatus("未执行","pending");
+        queue.Clear();retries.Clear();SetBusy(false);Message="已停止。已生成的结果仍保留在输出文件夹。";
+    }
     void Finish(){
         timer.Stop();SetBusy(false);Message="已完成："+(finished-failed-unchanged)+" 组存在修订，"+unchanged+" 组无差别"+(failed>0?"，"+failed+" 组失败（悬停状态查看原因）":"")+(failed==finished?"。":"。结果已保存"+(batchSubfolder?"到各新版目录下的「"+batchFolder+"」。":"在各新版文件旁。"));
+        if(retried>0)Message+=" 已用稳定模式重试 "+retried+" 组。";
         var first=Pairs.FirstOrDefault(p=>p.Selected&&File.Exists(p.Output));if(first!=null)grid.SelectedItem=first;Changed("CanOpen");
-        if(testDirectory!=null){File.WriteAllText(Path.Combine(testDirectory,"batch-result.json"),json.Serialize(new {Total=total,Failed=failed,Unchanged=unchanged,Message=Message,Statuses=Pairs.Select(p=>p.Status).ToArray(),Outputs=Pairs.Select(p=>p.Output).ToArray()}));Program.ExitCode=failed==0?0:1;Window.Close();}
-        else if(total==1&&unchanged==1)MessageBox.Show(Window,"新旧文件无差别，已生成比对记录。\n\n"+active.Output,"比对完成",MessageBoxButton.OK,MessageBoxImage.Information);
+        if(testDirectory!=null){File.WriteAllText(Path.Combine(testDirectory,"batch-result.json"),json.Serialize(new {Total=total,Peak=peak,Retried=retried,Failed=failed,Unchanged=unchanged,Message=Message,Statuses=Pairs.Select(p=>p.Status).ToArray(),Outputs=Pairs.Select(p=>p.Output).ToArray()}));Program.ExitCode=failed==0?0:1;Window.Close();}
+        else if(total==1&&unchanged==1)Notice("新旧文件无差别","已生成比对记录。\n"+Pairs.First(p=>p.Selected).Output,true).ShowDialog();
         else if(failed>0)Alert("比对失败",Message+"\n\n"+string.Join("\n",errors.Take(5))+(failed>5?"\n其余错误请查看各行状态。":""));
-        else if(total>1)MessageBox.Show(Window,Message,"批量比对完成",MessageBoxButton.OK,MessageBoxImage.Information);
+        else Notice(total>1?"批量比对完成":"比对完成",Message,true).ShowDialog();
     }
     void OpenOutput(){var p=grid.SelectedItem as Pair;if(p==null||!File.Exists(p.Output))return;try{Process.Start(new ProcessStartInfo(p.Output){UseShellExecute=true});}catch(Exception ex){Alert("无法打开结果",ex.Message);}}
     public void Demo(){
         OldFiles.Add(new FileItem {FullPath=@"C:\项目资料\A轮\投资协议_定稿.docx"});OldFiles.Add(new FileItem {FullPath=@"C:\项目资料\A轮\股东协议_定稿.docx"});OldFiles.Add(new FileItem {FullPath=@"C:\项目资料\A轮\公司章程.docx"});
-        NewFiles.Add(new FileItem {FullPath=@"C:\项目资料\B轮\投资协议_0920.docx"});NewFiles.Add(new FileItem {FullPath=@"C:\项目资料\B轮\股东协议_修订版.docx"});NewFiles.Add(new FileItem {FullPath=@"C:\项目资料\B轮\公司章程_新版.docx"});Refresh();UseSubfolder=true;Pairs[0].SetStatus("存在修订","success");Pairs[1].Advance(4);total=3;finished=1;active=Pairs[1];SetBusy(true);Message="正在比对 2 / 3  ·  "+active.NewName;Pairs[2].SetStatus("等待比对","pending");
+        NewFiles.Add(new FileItem {FullPath=@"C:\项目资料\B轮\投资协议_0920.docx"});NewFiles.Add(new FileItem {FullPath=@"C:\项目资料\B轮\股东协议_修订版.docx"});NewFiles.Add(new FileItem {FullPath=@"C:\项目资料\B轮\公司章程_新版.docx"});Refresh();UseSubfolder=true;Pairs[0].SetStatus("存在修订","success");Pairs[1].Advance(4);total=3;finished=1;slots.Add(new Slot{Row=Pairs[1]});SetBusy(true);Message="正在比对 2 / 3  ·  "+Pairs[1].NewName;Pairs[2].SetStatus("等待比对","pending");
     }
     public void BatchTest(string directory,string mode){
         testDirectory=directory;
         AddFiles(Directory.GetFiles(Path.Combine(directory,"old"),"*.docx"),true);AddFiles(Directory.GetFiles(Path.Combine(directory,"new"),"*.docx"),false);
-        if(busy||worker!=null)throw new Exception("Unexpected automatic start");
+        if(busy||slots.Count!=0)throw new Exception("Unexpected automatic start");
         File.WriteAllText(Path.Combine(directory,"manual-start-pass.txt"),"PASS");
         int selected=Pairs[0].OldIndex;Pairs[0].OldIndex=-1;if(Begin())throw new Exception("Unpaired row accepted");Pairs[0].OldIndex=selected;
         UseSubfolder=mode!="off";SubfolderName=mode=="default"||mode=="off"?"Legal":mode;
@@ -253,7 +345,10 @@ public static class Program {
             window.SourceInitialized+=(s,e)=>{try{int rounded=2;DwmSetWindowAttribute(new WindowInteropHelper(window).Handle,33,ref rounded,4);}catch{}};
             window.ContentRendered+=(s,e)=>{
                 try{
-                    if(args.Length>0&&args[0]=="/batchtest"){model.BatchTest(args[1],args.Length>2?args[2]:"off");return;}
+                    if(args.Length>0&&args[0]=="/dialogpreview"){
+                        var preview=model.PreviewNotice();preview.ContentRendered+=(a,b)=>{Screenshot(preview,args[1]);preview.Close();};preview.ShowDialog();window.Close();return;
+                    }
+                    if(args.Length>0&&args[0]=="/batchtest"){((RadioButton)window.FindName(args.Length>3&&args[3]=="7"?"Turbo":args.Length>3&&args[3]=="3"?"Fast":"Stable")).IsChecked=true;model.BatchTest(args[1],args.Length>2?args[2]:"off");return;}
                     if(args.Length>0&&(args[0]=="/smoketest"||args[0]=="/preview")){
                         if(args[0]=="/preview")model.Demo();
                         var timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(900)};

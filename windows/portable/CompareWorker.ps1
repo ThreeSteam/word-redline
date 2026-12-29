@@ -77,7 +77,7 @@ if ($JobFile) {
             SetPhase '保存无差别记录'
             $tempOutput = Join-Path $folder ('redline-tmp-' + [guid]::NewGuid().ToString('N') + '.txt')
             $record = @(
-                'Word Redline 2.4 比对记录'
+                'Word Redline 2.5 比对记录'
                 '比对结论：新旧文件无差别（Word 本次比较检测到 0 项修订）。'
                 ('比对完成时间：' + [DateTimeOffset]::Now.ToString('yyyy-MM-dd HH:mm:ss zzz'))
                 ('旧版文件名：' + [IO.Path]::GetFileName($job.Old))
@@ -158,6 +158,7 @@ if ($JobFile) {
         Start-Sleep -Milliseconds 40
     }
     $JobFile = [IO.File]::ReadAllText($JobFile + '.next')
+    if (!$JobFile) { break }
     }
     } finally {
         if ($null -ne $word) { try { if ($null -ne $originalUpdateLinks) { $word.Options.UpdateLinksAtOpen = $originalUpdateLinks } } catch {}; try { $word.Quit(0) } catch {}; try { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($word) } catch {} }
