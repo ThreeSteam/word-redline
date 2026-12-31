@@ -2,18 +2,61 @@
 $ErrorActionPreference = 'Stop'
 
 function GetSourceHash([string]$Path) {
-    $stream = [IO.File]::OpenRead($Path)
+    # Word may hold the file open for writing; allow that instead of failing.
+    $stream = New-Object IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
     $sha = [Security.Cryptography.SHA256]::Create()
     try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') }
     finally { $sha.Dispose(); $stream.Dispose() }
+}
+
+function OpenSource($Word, [string]$Path) {
+    # A deliberately incorrect password prevents a password prompt from blocking automation.
+    # Word ignores it for documents without a password.
+    try { return $Word.Documents.Open($Path, $false, $true, $false, 'Word-Redline-no-password') }
+    catch {
+        $error5408 = $false
+        for ($ex=$_.Exception; $ex; $ex=$ex.InnerException) { if (($ex.HResult -band 0xFFFF) -eq 5408) { $error5408 = $true } }
+        if ($error5408) { throw ('文档受密码保护，请先在 Word 中取消打开密码：' + [IO.Path]::GetFileName($Path)) }
+        throw
+    }
+}
+
+function CountRevisions($Doc) {
+    # Document.Revisions covers the main text only. Headers, footers, notes and text boxes are separate stories.
+    $count = 0
+    foreach ($story in $Doc.StoryRanges) {
+        $range = $story
+        while ($null -ne $range) { $count += [int]$range.Revisions.Count; $range = $range.NextStoryRange }
+    }
+    return $count
+}
+
+function GetCommentKeys($Doc) {
+    $keys = @(foreach ($comment in $Doc.Comments) { [string]$comment.Author + [char]0 + [string]$comment.Range.Text + [char]0 + [string]$comment.Scope.Text })
+    return (($keys | Sort-Object) -join [char]1)
 }
 
 if ($JobFile) {
     $word = $oldDoc = $newDoc = $result = $null
     $tempOutput = $null
     $wordProcess = $null
+    function NewTempOutput([string]$Folder, [string]$Extension) {
+        # Short name for deep folders; recorded so the UI can delete it after a forced stop.
+        $path = Join-Path $Folder ('~rl-' + [guid]::NewGuid().ToString('N').Substring(0,8) + $Extension)
+        [IO.File]::WriteAllText($JobFile + '.temp', $path)
+        return $path
+    }
     function SetPhase($text) {
-        @{ Phase=$text; At=(Get-Date).ToString('o') } | ConvertTo-Json | Set-Content -LiteralPath ($JobFile + '.phase') -Encoding UTF8
+        $json = @{ Phase=$text; At=(Get-Date).ToString('o') } | ConvertTo-Json
+        $file = $JobFile + '.phase'
+        # Publish atomically: the UI polls this file and must never see it half written.
+        for ($try=0; $try -lt 40; $try++) {
+            try {
+                [IO.File]::WriteAllText($file + '.tmp', $json, [Text.Encoding]::UTF8)
+                if ([IO.File]::Exists($file)) { [IO.File]::Replace($file + '.tmp', $file, [NullString]::Value) } else { [IO.File]::Move($file + '.tmp', $file) }
+                return
+            } catch { Start-Sleep -Milliseconds 25 }
+        }
     }
     try {
     while ($true) {
@@ -35,7 +78,7 @@ if ($JobFile) {
             [void][IO.Directory]::CreateDirectory($folder)
         }
         $stem = [IO.Path]::GetFileNameWithoutExtension($job.New)
-        $tempOutput = Join-Path $folder ('redline-tmp-' + [guid]::NewGuid().ToString('N') + '.docx')
+        $tempOutput = NewTempOutput $folder '.docx'
         if ($null -eq $word) {
         SetPhase '启动独立 Word 实例'
         . "$PSScriptRoot\WordNative.ps1"
@@ -64,30 +107,44 @@ if ($JobFile) {
         $originalUpdateLinks = $word.Options.UpdateLinksAtOpen
         $word.Options.UpdateLinksAtOpen = $false
         }
+        $oldHash = GetSourceHash $job.Old
+        $newHash = GetSourceHash $job.New
         SetPhase '打开旧版文档'
-        $oldDoc = $word.Documents.Open($job.Old, $false, $true, $false)
+        $oldDoc = OpenSource $word $job.Old
         SetPhase '打开新版文档'
-        $newDoc = $word.Documents.Open($job.New, $false, $true, $false)
+        $newDoc = OpenSource $word $job.New
         SetPhase '比较文档'
         $result = $word.CompareDocuments($oldDoc, $newDoc, 2, 1, $true, $true, $true, $true, $true, $true, $true, $true, $true, $true, 'Redline', $true)
         $result.ShowRevisions = $true
-        $revisionCount = [int]$result.Revisions.Count
-        $noDifference = $revisionCount -eq 0
+        $revisionCount = CountRevisions $result
+        $commentsOnly = $false
+        [xml]$package = $null
+        if ($revisionCount -eq 0) {
+            # Second check before declaring no difference: revision marks in any part, including nested text boxes.
+            [xml]$package = $result.WordOpenXML
+            $marks = 'ins','del','moveFrom','moveTo','rPrChange','pPrChange','sectPrChange','tblPrChange','tblPrExChange','tblGridChange','trPrChange','tcPrChange','cellIns','cellDel','cellMerge','numberingChange'
+            $filter = ($marks | ForEach-Object { "local-name()='$_'" }) -join ' or '
+            $revisionCount = $package.SelectNodes("//*[namespace-uri()='http://schemas.openxmlformats.org/wordprocessingml/2006/main' and ($filter)]").Count
+            # Word never reports comment changes as revisions.
+            if ($revisionCount -eq 0) { $commentsOnly = (GetCommentKeys $oldDoc) -cne (GetCommentKeys $newDoc) }
+        }
+        $noDifference = $revisionCount -eq 0 -and !$commentsOnly
+        if ($noDifference -and ((GetSourceHash $job.Old) -ne $oldHash -or (GetSourceHash $job.New) -ne $newHash)) { throw '比对期间源文件发生了变化，请重新比对。' }
         if ($noDifference) {
             SetPhase '保存无差别记录'
-            $tempOutput = Join-Path $folder ('redline-tmp-' + [guid]::NewGuid().ToString('N') + '.txt')
+            $tempOutput = NewTempOutput $folder '.txt'
             $record = @(
-                'Word Redline 2.5 比对记录'
-                '比对结论：新旧文件无差别（Word 本次比较检测到 0 项修订）。'
+                'Word Redline 2.8.1 比对记录'
+                '比对结论：新旧文件无差别（Word 本次比较检测到 0 项修订，批注一致）。'
                 ('比对完成时间：' + [DateTimeOffset]::Now.ToString('yyyy-MM-dd HH:mm:ss zzz'))
                 ('旧版文件名：' + [IO.Path]::GetFileName($job.Old))
                 ('旧版完整路径：' + $job.Old)
                 ('新版文件名：' + [IO.Path]::GetFileName($job.New))
                 ('新版完整路径：' + $job.New)
-                ('旧版 SHA-256：' + (GetSourceHash $job.Old))
-                ('新版 SHA-256：' + (GetSourceHash $job.New))
+                ('旧版 SHA-256：' + $oldHash)
+                ('新版 SHA-256：' + $newHash)
                 ('Microsoft Word 版本：' + $word.Version)
-                '比较范围：字符级；格式、大小写、空格、表格、页眉页脚、脚注尾注、文本框、域、批注和移动。'
+                '比较范围：词级；格式、大小写、空格、表格、页眉页脚、脚注尾注、文本框、域、批注和移动。'
                 '说明：此结论表示 Word 本次比较未检测到修订，不表示两个文件的二进制内容完全一致。'
                 '本 TXT 为本地比对留痕，可编辑，不是数字签名或防篡改凭证。'
             ) -join "`r`n"
@@ -96,7 +153,7 @@ if ($JobFile) {
         SetPhase '保存修订结果'
 
         # Export the complete native comparison package, bypassing Word Save As hooks.
-        [xml]$package = $result.WordOpenXML
+        if ($null -eq $package) { [xml]$package = $result.WordOpenXML }
         Add-Type -AssemblyName System.IO.Compression
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         $ns = New-Object Xml.XmlNamespaceManager($package.NameTable)
@@ -138,7 +195,7 @@ if ($JobFile) {
             try { [IO.File]::Move($tempOutput, $output); break }
             catch [IO.IOException] { if ([IO.File]::Exists($output)) { $index++; continue }; throw }
         }
-        @{ Success = $true; Output = $output; Revisions = $revisionCount; NoDifference = $noDifference } | ConvertTo-Json | Set-Content -LiteralPath ($JobFile + '.result') -Encoding UTF8
+        @{ Success = $true; Output = $output; Revisions = $revisionCount; NoDifference = $noDifference; CommentsOnly = $commentsOnly } | ConvertTo-Json | Set-Content -LiteralPath ($JobFile + '.result') -Encoding UTF8
         $success = $true
     } catch {
         @{ Success = $false; Error = $_.Exception.Message } | ConvertTo-Json | Set-Content -LiteralPath ($JobFile + '.result') -Encoding UTF8
@@ -162,7 +219,7 @@ if ($JobFile) {
     }
     } finally {
         if ($null -ne $word) { try { if ($null -ne $originalUpdateLinks) { $word.Options.UpdateLinksAtOpen = $originalUpdateLinks } } catch {}; try { $word.Quit(0) } catch {}; try { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($word) } catch {} }
-        if ($wordProcess -and !$wordProcess.HasExited) { try { $wordProcess.Kill() } catch {} }
+        if ($wordProcess) { try { if (!$wordProcess.WaitForExit(5000)) { $wordProcess.Kill() } } catch {} }
     }
     exit
 }

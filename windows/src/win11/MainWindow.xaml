@@ -1,0 +1,77 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="clr-namespace:Ui;assembly=Word Redline"
+        Title="Word Redline" Width="1080" Height="780" MinWidth="900" MinHeight="600"
+        WindowStartupLocation="CenterScreen" Background="@Base@" Foreground="@Text1@" TextOptions.TextFormattingMode="Display"
+        FontFamily="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI" FontSize="14" UseLayoutRounding="True" SnapsToDevicePixels="True">
+  <Window.Resources>
+    <DataTemplate x:Key="FileRow"><DockPanel ToolTip="{Binding FullPath}"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8A5;" Foreground="@Text2@" Margin="0,0,12,0"/><TextBlock DockPanel.Dock="Right" Text="{Binding DirectoryName}" MaxWidth="160" TextTrimming="CharacterEllipsis" FontSize="12" Foreground="@Text2@" Margin="14,0,0,0" VerticalAlignment="Center"/><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></DockPanel></DataTemplate>
+  </Window.Resources>
+  <Grid>
+    <Grid Margin="36,8,36,0">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="72"/></Grid.RowDefinitions>
+      <DockPanel Margin="0,4,0,18">
+        <Button x:Name="LookSwitch" DockPanel.Dock="Right" Style="{StaticResource Icon}" ToolTip="切换界面风格" AutomationProperties.Name="切换界面风格" IsEnabled="{Binding CanEdit}" VerticalAlignment="Center" Margin="10,0,0,0"><TextBlock Style="{StaticResource Glyph}" Text="&#xE771;"/></Button>
+        <TextBlock Text="比对文档" FontFamily="Segoe UI Variable Display, Segoe UI, Microsoft YaHei UI" FontSize="28" FontWeight="SemiBold" VerticalAlignment="Center" TextOptions.TextFormattingMode="Ideal" ToolTip="Word Redline 2.8.1"/>
+      </DockPanel>
+      <Grid x:Name="Wells" Grid.Row="1" Height="330" IsEnabled="{Binding CanEdit}">
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <Border x:Name="OldDrop" Grid.Column="0" Style="{StaticResource CardBox}" Padding="16,12,12,12" AllowDrop="True">
+          <Grid><Grid.RowDefinitions><RowDefinition Height="32"/><RowDefinition/></Grid.RowDefinitions>
+            <DockPanel>
+              <Button x:Name="AddOld" DockPanel.Dock="Right" Height="32" AutomationProperties.Name="添加旧版文件"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE710;" Margin="0,0,8,0"/><TextBlock Text="添加文件"/></StackPanel></Button>
+              <Button x:Name="RemoveOld" DockPanel.Dock="Right" Content="移除选中" Height="32" Margin="0,0,8,0"><Button.Style><Style TargetType="Button" BasedOn="{StaticResource Link}"><Style.Triggers><DataTrigger Binding="{Binding SelectedItem, ElementName=OldList}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></Button.Style></Button>
+              <TextBlock VerticalAlignment="Center"><Run Text="旧版" FontWeight="SemiBold"/><Run Foreground="@Text2@"><Run.Style><Style TargetType="Run"><Setter Property="Text" Value="{Binding OldFiles.Count, Mode=OneWay, StringFormat='  {0}'}"/><Style.Triggers><DataTrigger Binding="{Binding OldFiles.Count}" Value="0"><Setter Property="Text" Value=""/></DataTrigger></Style.Triggers></Style></Run.Style></Run></TextBlock>
+            </DockPanel>
+            <ListBox x:Name="OldList" Grid.Row="1" Margin="-8,8,0,0" ItemsSource="{Binding OldFiles}" ItemTemplate="{StaticResource FileRow}" SelectionMode="Extended" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+            <StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False"><StackPanel.Style><Style TargetType="StackPanel"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding OldFiles.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></StackPanel.Style><TextBlock Style="{StaticResource Glyph}" Text="&#xE896;" FontSize="24" Foreground="@Text2@" HorizontalAlignment="Center"/><TextBlock Text="拖入旧版文件" Foreground="@Text2@" Margin="0,8,0,0"/></StackPanel>
+          </Grid></Border>
+        <Border x:Name="NewDrop" Grid.Column="2" Style="{StaticResource CardBox}" Padding="16,12,12,12" AllowDrop="True">
+          <Grid><Grid.RowDefinitions><RowDefinition Height="32"/><RowDefinition/></Grid.RowDefinitions>
+            <DockPanel>
+              <Button x:Name="AddNew" DockPanel.Dock="Right" Height="32" AutomationProperties.Name="添加新版文件"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE710;" Margin="0,0,8,0"/><TextBlock Text="添加文件"/></StackPanel></Button>
+              <Button x:Name="RemoveNew" DockPanel.Dock="Right" Content="移除选中" Height="32" Margin="0,0,8,0"><Button.Style><Style TargetType="Button" BasedOn="{StaticResource Link}"><Style.Triggers><DataTrigger Binding="{Binding SelectedItem, ElementName=NewList}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></Button.Style></Button>
+              <TextBlock VerticalAlignment="Center"><Run Text="新版" FontWeight="SemiBold"/><Run Foreground="@Text2@"><Run.Style><Style TargetType="Run"><Setter Property="Text" Value="{Binding NewFiles.Count, Mode=OneWay, StringFormat='  {0}'}"/><Style.Triggers><DataTrigger Binding="{Binding NewFiles.Count}" Value="0"><Setter Property="Text" Value=""/></DataTrigger></Style.Triggers></Style></Run.Style></Run></TextBlock>
+            </DockPanel>
+            <ListBox x:Name="NewList" Grid.Row="1" Margin="-8,8,0,0" ItemsSource="{Binding NewFiles}" ItemTemplate="{StaticResource FileRow}" SelectionMode="Extended" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+            <StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False"><StackPanel.Style><Style TargetType="StackPanel"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding NewFiles.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></StackPanel.Style><TextBlock Style="{StaticResource Glyph}" Text="&#xE896;" FontSize="24" Foreground="@Text2@" HorizontalAlignment="Center"/><TextBlock Text="拖入新版文件" Foreground="@Text2@" Margin="0,8,0,0"/></StackPanel>
+          </Grid></Border>
+      </Grid>
+      <StackPanel x:Name="PairHead" Grid.Row="2" Orientation="Horizontal" Margin="0,18,0,8"><TextBlock Text="配对" FontWeight="SemiBold" VerticalAlignment="Center"/><TextBlock Text="{Binding PairSummary}" Foreground="{StaticResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center"/></StackPanel>
+      <Border Grid.Row="3" Margin="0,0,0,16" VerticalAlignment="Top"><Border.Style><Style TargetType="Border" BasedOn="{StaticResource CardBox}"><Style.Triggers><DataTrigger Binding="{Binding Pairs.Count}" Value="0"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></Border.Style>
+      <DataGrid x:Name="PairsGrid" ItemsSource="{Binding Pairs}" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CanUserSortColumns="False" CanUserReorderColumns="False" CanUserResizeRows="False" SelectionMode="Single" IsReadOnly="False">
+        <DataGrid.Columns>
+          <DataGridTemplateColumn Width="44"><DataGridTemplateColumn.CellTemplate><DataTemplate><CheckBox IsChecked="{Binding Selected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding DataContext.CanEdit, RelativeSource={RelativeSource AncestorType=Window}}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,0,0" AutomationProperties.Name="选择此组比对"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+          <DataGridTemplateColumn Header="新版" Width="*"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding NewName}" ToolTip="{Binding NewPath}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="12,0"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+          <DataGridTemplateColumn Header="对应旧版" Width="*"><DataGridTemplateColumn.CellTemplate><DataTemplate><ComboBox ItemsSource="{Binding DataContext.OldChoices, RelativeSource={RelativeSource AncestorType=Window}}" SelectedValue="{Binding OldIndex, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" SelectedValuePath="Index" DisplayMemberPath="Label" IsEnabled="{Binding DataContext.CanEdit, RelativeSource={RelativeSource AncestorType=Window}}" Height="32" Margin="0,8,12,8" ToolTip="{Binding OldPath}" VerticalAlignment="Center" AutomationProperties.Name="对应旧版"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+          <DataGridTemplateColumn Header="状态" Width="170"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+            <Grid Margin="12,0,8,0" Background="Transparent" ToolTip="{Binding Detail}">
+              <StackPanel Orientation="Horizontal" Visibility="{Binding Idle}"><TextBlock Style="{StaticResource Glyph}" Text="&#xE73E;" FontSize="14" Foreground="{Binding BadgeForeground}" Margin="0,0,8,0" Visibility="{Binding Finished}"/><TextBlock Text="{Binding Status}" Foreground="{Binding BadgeForeground}"/></StackPanel>
+              <StackPanel Orientation="Horizontal" Visibility="{Binding Running}"><ui:Ring Width="16" Height="16" Value="{Binding Part, Mode=OneWay}" Margin="0,0,8,0"/><TextBlock Text="{Binding Status}" VerticalAlignment="Center"/></StackPanel>
+            </Grid></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+        </DataGrid.Columns>
+      </DataGrid></Border>
+      <Grid Grid.Row="4" Margin="-36,0">
+        <Border Background="@Layer@" BorderBrush="@Divider@" BorderThickness="0,1,0,0"/>
+        <ProgressBar VerticalAlignment="Top" Maximum="100" Value="{Binding Progress, Mode=OneWay}" Visibility="{Binding ProgressVisibility}"/>
+        <DockPanel Margin="36,0">
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Background="Transparent" ToolTip="{Binding SaveHint}">
+            <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding UseSubfolder, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" VerticalAlignment="Center" AutomationProperties.Name="将结果保存到子文件夹"/>
+            <TextBlock Text="存入子文件夹" VerticalAlignment="Center" Margin="12,0"/>
+            <TextBox Width="120" Height="32" VerticalContentAlignment="Center" Text="{Binding SubfolderName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanNameFolder}" ToolTip="默认 Legal；只输入一个文件夹名称" AutomationProperties.Name="子文件夹名称"/>
+          </StackPanel>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+            <Button x:Name="Clear" Content="清空" Height="32" Style="{StaticResource Link}" IsEnabled="{Binding CanEdit}" Visibility="{Binding HasFiles}"/>
+            <Button x:Name="OpenOutput" Content="打开结果" Height="32" IsEnabled="{Binding CanOpen}" Margin="8,0,0,0"/>
+            <Button x:Name="Cancel" Content="停止" Style="{StaticResource Primary}" Visibility="{Binding BusyVisibility}" MinWidth="120" Height="32" Margin="8,0,0,0"/>
+            <Button x:Name="Start" Content="开始比对" Style="{StaticResource Primary}" Visibility="{Binding ReadyVisibility}" IsEnabled="{Binding CanStart}" MinWidth="120" Height="32" Margin="8,0,0,0"/>
+          </StackPanel>
+          <StackPanel VerticalAlignment="Center" Margin="16,0,12,0">
+            <TextBlock Text="{Binding SaveError}" FontSize="12" Foreground="@Critical@" TextTrimming="CharacterEllipsis" ToolTip="{Binding SaveError}"><TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding SaveError}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+            <TextBlock Text="{Binding Message}" FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap" MaxHeight="34" TextTrimming="CharacterEllipsis" ToolTip="{Binding Message}"/>
+          </StackPanel>
+        </DockPanel>
+      </Grid>
+    </Grid>
+    <Border x:Name="Veil" Background="@Smoke@" Visibility="Collapsed"/>
+  </Grid>
+</Window>
